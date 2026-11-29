@@ -173,13 +173,14 @@ func (this *DefaultAppProvider) Run(wg *sync.WaitGroup) {
 	}
 }
 
-func (this *DefaultAppProvider) Shutdown() {
+func (this *DefaultAppProvider) Shutdown() Error {
 	for _, app := range this.apps {
 		err := Try(func() {
 			RaiseNilErr(app.Shutdown())
 		})
 		err.LogError()
 	}
+	return nil
 }
 
 func (this *DefaultAppProvider) PostConstruct() Error {

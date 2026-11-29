@@ -3,9 +3,9 @@ module github.com/BeamFoundry/rays-fiber/pkg/middleware/contrib/otel
 go 1.27
 
 require (
-	github.com/BeamFoundry/rays v0.5.0-rc3
+	github.com/BeamFoundry/rays v0.5.0-rc4
 	github.com/BeamFoundry/rays-fiber v0.4.0-rc.1 // x-release-please-version
-	github.com/gofiber/contrib/v3/otel v1.3.5
+	github.com/gofiber/contrib/v3/otel v1.3.6
 	github.com/gofiber/fiber/v3 v3.7.0
 	github.com/onsi/ginkgo/v2 v2.34.0
 	github.com/onsi/gomega v1.44.0
@@ -26,13 +26,13 @@ require (
 	github.com/go-playground/validator/v10 v10.30.6 // indirect
 	github.com/go-resty/resty/v2 v2.17.2 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
-	github.com/gofiber/schema v1.10.0 // indirect
+	github.com/gofiber/schema v1.10.2 // indirect
 	github.com/gofiber/storage/memory/v2 v2.1.2 // indirect
 	github.com/gofiber/utils/v2 v2.6.5 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/pprof v0.0.0-20260402051712-545e8a4df936 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/klauspost/compress v1.20.4 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -41,8 +41,8 @@ require (
 	github.com/timandy/routine v1.1.6 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
-	github.com/valyala/fasthttp v1.79.0 // indirect
-	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	github.com/valyala/fasthttp v1.80.0 // indirect
+	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
