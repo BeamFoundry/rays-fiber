@@ -753,6 +753,6 @@ var _ = Describe("Controller", func() {
 			GetContainer().Run()
 		}()
 		time.Sleep(time.Second)
-		provider.Shutdown()
+		Expect(provider.Shutdown()).NotTo(HaveOccurred())
 	})
 })
