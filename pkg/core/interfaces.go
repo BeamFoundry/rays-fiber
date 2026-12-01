@@ -4,6 +4,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
+	. "github.com/BeamFoundry/rays/pkg/lang"
 )
 
 // FiberController is a Stereotype marker interface representing a Controller type.
@@ -112,7 +113,7 @@ type FiberAppProvider interface {
 	Default() *fiber.App
 
 	// Shutdown() will end all instances.
-	Shutdown()
+	Shutdown() Error
 }
 
 // FiberConfig is an interface a [Component] must implements to have an object that can change the default [fiber.Config].
