@@ -82,6 +82,9 @@ rays:
           clientIP: true
           capturedRequestHeaders: []
           capturedResponseHeaders: []
+          capturedLocals:
+            - httpPolicy
+          logMissingLocals: false
           redactedQueryParams: []
 ```
 

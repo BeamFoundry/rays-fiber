@@ -1,6 +1,9 @@
 package otel
 
 import (
+	"fmt"
+	"slices"
+
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
 
@@ -162,10 +165,12 @@ type otelConfigurationProperties struct {
 	traceResponseHeader     string
 	capturedRequestHeaders  []string
 	capturedResponseHeaders []string
+	capturedLocals          []string
 	redactedQueryParams     []string
 	withoutMetrics          bool
 	publicEndpoint          bool
 	clientIP                bool
+	logMissingLocals        bool
 }
 
 type otelConfig struct {
@@ -173,6 +178,13 @@ type otelConfig struct {
 }
 
 var _, _ = any(&FiberMwConfig[otelConfig]{}).(Stereotype)
+
+func localAttribute(key string, val any) attribute.KeyValue {
+	if s, ok := val.(string); ok {
+		return attribute.String("fiber.locals."+key, s)
+	}
+	return attribute.String("fiber.locals."+key, fmt.Sprint(val))
+}
 
 func (this *otelConfig) Options() []otel.Option {
 	opts := []otel.Option{
@@ -246,11 +258,15 @@ func (this *otelConfig) Options() []otel.Option {
 //						clientIP: true
 //						capturedRequestHeaders: []
 //						capturedResponseHeaders: []
+//						capturedLocals:
+//							- httpPolicy
+//						logMissingLocals: false
 //						redactedQueryParams: []
 //
 // [otel]: https://docs.gofiber.io/contrib/otel/
 type Otel struct {
 	config         *FiberMwConfig[otelConfig]              `@:"Inject"`
+	logger         Logging                                 `@:"Inject"`
 	tracerProvider Optional[oteltrace.TracerProvider]      `@:"Inject"`
 	meterProvider  Optional[otelmetric.MeterProvider]      `@:"Inject"`
 	propagator     Optional[propagation.TextMapPropagator] `@:"Inject"`
@@ -259,7 +275,8 @@ type Otel struct {
 
 // PostConstruct implements [github.com/BeamFoundry/rays/pkg/core.InnerBeamPostConstruct].
 func (this *Otel) PostConstruct(parent any) Error {
-	this.opts = this.config.GetConfig(parent).Options()
+	cfg := this.config.GetConfig(parent)
+	this.opts = cfg.Options()
 
 	if tp, ok := this.tracerProvider.Get(); ok {
 		this.opts = append(this.opts, otel.WithTracerProvider(tp))
@@ -316,10 +333,37 @@ func (this *Otel) PostConstruct(parent any) Error {
 			this.opts = append(this.opts, otel.WithCustomAttributes(fn))
 		}
 	}
+	var responseAttrFns []func(fiber.Ctx) []attribute.KeyValue
+	if capturedLocals := cfg.otel.capturedLocals; len(capturedLocals) > 0 {
+		locals := slices.Clone(capturedLocals)
+		logMissing := cfg.otel.logMissingLocals
+		responseAttrFns = append(responseAttrFns, func(c fiber.Ctx) []attribute.KeyValue {
+			var attrs []attribute.KeyValue
+			for _, key := range locals {
+				if val := c.Locals(key); val != nil {
+					attrs = append(attrs, localAttribute(key, val))
+				} else if logMissing {
+					this.logger.Error("Captured fiber.Locals key not found", "key", key)
+				}
+			}
+			return attrs
+		})
+	}
 	if respAttrs, ok := parent.(OtelCustomResponseAttributes); ok {
 		if fn := respAttrs.OtelCustomResponseAttributes(); fn != nil {
-			this.opts = append(this.opts, otel.WithCustomResponseAttributes(fn))
+			responseAttrFns = append(responseAttrFns, fn)
 		}
+	}
+	if len(responseAttrFns) == 1 {
+		this.opts = append(this.opts, otel.WithCustomResponseAttributes(responseAttrFns[0]))
+	} else if len(responseAttrFns) > 1 {
+		this.opts = append(this.opts, otel.WithCustomResponseAttributes(func(c fiber.Ctx) []attribute.KeyValue {
+			var attrs []attribute.KeyValue
+			for _, fn := range responseAttrFns {
+				attrs = append(attrs, fn(c)...)
+			}
+			return attrs
+		}))
 	}
 	if metricAttrs, ok := parent.(OtelCustomMetricAttributes); ok {
 		if fn := metricAttrs.OtelCustomMetricAttributes(); fn != nil {
