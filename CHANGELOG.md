@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0-rc.3](https://github.com/BeamFoundry/rays-fiber/compare/v0.4.0-rc.2...v0.4.0-rc.3) (2026-12-03)
+
+
+### Features
+
+* **otel:** add capturing Locals ([#30](https://github.com/BeamFoundry/rays-fiber/issues/30)) ([4b913f0](https://github.com/BeamFoundry/rays-fiber/commit/4b913f070c7508ee91b48f4b63226c6cb05fd79c))
+
 ## [0.4.0-rc.2](https://github.com/BeamFoundry/rays-fiber/compare/v0.4.0-rc.1...v0.4.0-rc.2) (2026-11-29)
 
 
