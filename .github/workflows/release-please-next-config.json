@@ -1,0 +1,66 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "go",
+      "include-component-in-tag": false,
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "rc.1",
+      "draft": true,
+      "skip-changelog": true,
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "pkg/middleware/contrib/otel/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/aerospike/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/couchbase/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/etcd/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/memcache/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/mongodb/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/mysql/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/postgres/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/redis/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/rueidis/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/sqlite3/go.mod"
+        },
+        {
+          "type": "generic",
+          "path": "pkg/storage/drivers/valkey/go.mod"
+        }
+      ]
+    }
+  }
+}
