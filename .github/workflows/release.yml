@@ -220,7 +220,7 @@ jobs:
           is_prerelease=$(jq -r '.prerelease' <<< "${release_json}")
 
           if [ "${is_draft}" = "true" ]; then
-            make_latest="true"
+            make_latest="legacy"
             if [ "${is_prerelease}" = "true" ]; then
               make_latest="false"
             fi
