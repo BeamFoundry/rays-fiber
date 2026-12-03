@@ -32,3 +32,14 @@ func (this *OtelTestController) Hello(
 ) error {
 	return ctx.SendString("hello")
 }
+
+func (this *OtelTestController) Locals(
+	_ struct {
+		RequestMapping `Path:"/locals" Method:"GET"`
+	},
+	ctx fiber.Ctx,
+) error {
+	ctx.Locals("httpPolicy", "permitAll")
+	ctx.Locals("count", 42)
+	return ctx.SendString("locals")
+}
