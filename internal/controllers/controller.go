@@ -118,7 +118,7 @@ func (this *FiberControllerConfig) getInstanceFilters(instance reflect.Value) []
 	return filters
 }
 
-func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handler) {
+func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handler, wrap func(fiber.Handler) fiber.Handler) {
 	owner := nextErrorHandlerOwner.Add(1)
 
 	enter = func(ctx fiber.Ctx) error {
@@ -145,6 +145,20 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 		return nextErr
 	}
 
+	wrap = func(h fiber.Handler) fiber.Handler {
+		return func(ctx fiber.Ctx) error {
+			err := h(ctx)
+			if scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{}); scope != nil && scope.owner == owner && scope.downstreamPanicked {
+				scope.downstreamPanicked = false
+				scope.downstreamErr = err
+				if err == nil {
+					fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+				}
+			}
+			return err
+		}
+	}
+
 	leave = func(ctx fiber.Ctx) error {
 		scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
 		if scope == nil {
@@ -167,7 +181,7 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 		return nextErr
 	}
 
-	return enter, leave
+	return enter, leave, wrap
 }
 
 func (this *FiberControllerConfig) PostConstruct() Error {
@@ -179,9 +193,10 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 	}
 
 	var enterErrHandler, leaveErrHandler fiber.Handler
+	var wrapErrHandler func(fiber.Handler) fiber.Handler
 	if eh, ok := instance.(FiberErrorHandler); ok {
 		if errHandler := eh.ErrorHandler(); errHandler != nil {
-			enterErrHandler, leaveErrHandler = scopeErrorHandler(errHandler)
+			enterErrHandler, leaveErrHandler, wrapErrHandler = scopeErrorHandler(errHandler)
 		}
 	}
 
@@ -228,6 +243,9 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 			args := []any{path}
 			for _, middleware := range handlers {
 				if handler, ok := controllerHandlers[reflect.TypeOf(middleware).Elem()]; ok {
+					if wrapErrHandler != nil {
+						handler = wrapErrHandler(handler)
+					}
 					args = append(args, handler)
 				}
 			}
@@ -329,16 +347,23 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 			}
 		}
 
-		finalHandlers := []any{}
+		routeHandlers := toAny(preTxHandlers)
+		if txMgr, ok := this.provider.txManager.Get(); ok {
+			routeHandlers = append(routeHandlers, bindTxContextHandler(txMgr))
+		}
+		routeHandlers = append(routeHandlers, toAny(postTxHandlers)...)
+		routeHandlers = append(routeHandlers, handler)
+
+		finalHandlers := make([]any, 0, len(routeHandlers)+2)
 		if enterErrHandler != nil {
 			finalHandlers = append(finalHandlers, enterErrHandler)
+			for i, rh := range routeHandlers {
+				if h, ok := rh.(fiber.Handler); ok {
+					routeHandlers[i] = wrapErrHandler(h)
+				}
+			}
 		}
-		finalHandlers = append(finalHandlers, toAny(preTxHandlers)...)
-		if txMgr, ok := this.provider.txManager.Get(); ok {
-			finalHandlers = append(finalHandlers, bindTxContextHandler(txMgr))
-		}
-		finalHandlers = append(finalHandlers, toAny(postTxHandlers)...)
-		finalHandlers = append(finalHandlers, handler)
+		finalHandlers = append(finalHandlers, routeHandlers...)
 		if leaveErrHandler != nil {
 			finalHandlers = append(finalHandlers, leaveErrHandler)
 		}
