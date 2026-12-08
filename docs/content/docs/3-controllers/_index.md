@@ -99,3 +99,71 @@ type AdminController struct {
     RequestMapping  `Path:"/internal/admin"`
 }
 ```
+
+## Per-Controller Error Handling (`FiberErrorHandler`)
+
+By default, Fiber supports only a single `ErrorHandler` per server (configured via `FiberConfig` or falling back to `fiber.DefaultErrorHandler`). Rays Fiber extends this so each `FiberController` can define its own error handler by implementing the `FiberErrorHandler` interface (from `github.com/BeamFoundry/rays-fiber/pkg/core`):
+
+```go
+type FiberErrorHandler interface {
+    ErrorHandler() fiber.ErrorHandler
+}
+```
+
+When a request routed to a controller returns an error (from an endpoint handler, controller middleware, or filter), Rays Fiber resolves the error handler in the following order:
+
+1. **Controller `FiberErrorHandler`**: If the target controller implements `FiberErrorHandler` and `ErrorHandler()` returns a non-nil function, that handler is invoked.
+2. **Server `FiberConfig`**: Otherwise, if a `FiberConfig` customizer configured `config.ErrorHandler` on that server, that global handler is invoked.
+3. **Fiber Default**: Otherwise, `fiber.DefaultErrorHandler` is invoked.
+
+Unmatched routes (such as `404 Not Found`) and controllers that do not implement `FiberErrorHandler` automatically fall back to steps 2 and 3.
+
+### Example
+
+```go
+package controllers
+
+import (
+    "errors"
+
+    "github.com/gofiber/fiber/v3"
+    . "github.com/BeamFoundry/rays-fiber/pkg/core"
+    . "github.com/BeamFoundry/rays/pkg/web"
+)
+
+type ApiController struct {
+    FiberController
+    RequestMapping `Path:"/api"`
+}
+
+// ErrorHandler implements [core.FiberErrorHandler].
+func (this *ApiController) ErrorHandler() fiber.ErrorHandler {
+    return func(ctx fiber.Ctx, err error) error {
+        return ctx.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+            "error": err.Error(),
+        })
+    }
+}
+
+func (this *ApiController) Status(
+    _ struct {
+        RequestMapping `Method:"GET" Path:"/status"`
+    },
+    _ fiber.Ctx,
+) error {
+    return errors.New("service unavailable")
+}
+
+var _ FiberErrorHandler = &ApiController{}
+```
+
+## Accessing the `*fiber.App` in Tests (`FiberAppProvider`)
+
+To obtain the `*fiber.App` instance that a controller is bound to (for example, to call `app.Test(req)` in unit tests), inject or resolve `FiberAppProvider` and pass the controller's pointer `reflect.Type` to `Provide`:
+
+```go
+appProvider := GetBeamScopedInstance[FiberAppProvider]()
+app, err := appProvider.Provide(reflect.TypeFor[*AdminController]())
+```
+
+`Provide` inspects the controller type's `Server` annotation (if present) and returns the corresponding `*fiber.App`, defaulting to the `"primary"` server when no `Server` annotation is declared. If the annotated server name is not configured, it returns an `InvalidServerName` error.

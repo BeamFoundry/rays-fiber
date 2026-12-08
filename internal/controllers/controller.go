@@ -107,14 +107,18 @@ func (this *FiberControllerConfig) getInstanceFilters(instance reflect.Value) []
 func (this *FiberControllerConfig) PostConstruct() Error {
 	this.logger.Debug("Processing controller", "type", this.parent.Type())
 	instance := this.container.GetInstance(this.parent)
-	app := this.provider.Default()
-	if field := FindFieldForInterface[Server](this.parent.Type()); field != nil {
-		if server := GetFieldFirstTag(field, []string{"_", "Name", "Server"}); server != "" {
-			a := this.provider.Provide(server)
-			if a == nil {
-				return NewError("InvalidServerName", fmt.Sprintf("Server configuration name %s not defined", server))
+	app, err := this.provider.Provide(this.parent.Type())
+	if err != nil {
+		return err
+	}
+
+	var ctrlErrorHandler fiber.Handler
+	if eh, ok := instance.(FiberErrorHandler); ok {
+		if errHandler := eh.ErrorHandler(); errHandler != nil {
+			ctrlErrorHandler = func(ctx fiber.Ctx) error {
+				fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+				return ctx.Next()
 			}
-			app = a
 		}
 	}
 
@@ -159,6 +163,9 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		// TODO: Evaluate removing this as we have FiberPathFilter now.
 		if len(methods) == 0 {
 			args := []any{path}
+			if ctrlErrorHandler != nil {
+				args = append(args, ctrlErrorHandler)
+			}
 			for _, middleware := range handlers {
 				if handler, ok := controllerHandlers[reflect.TypeOf(middleware).Elem()]; ok {
 					args = append(args, handler)
@@ -258,7 +265,11 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 			}
 		}
 
-		finalHandlers := toAny(preTxHandlers)
+		finalHandlers := []any{}
+		if ctrlErrorHandler != nil {
+			finalHandlers = append(finalHandlers, ctrlErrorHandler)
+		}
+		finalHandlers = append(finalHandlers, toAny(preTxHandlers)...)
 		if txMgr, ok := this.provider.txManager.Get(); ok {
 			finalHandlers = append(finalHandlers, bindTxContextHandler(txMgr))
 		}

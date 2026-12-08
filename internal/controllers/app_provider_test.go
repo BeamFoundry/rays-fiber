@@ -3,6 +3,7 @@ package controllers_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
@@ -61,7 +62,8 @@ var _ = Describe("DefaultAppProvider", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		appProvider := GetBeamScopedInstance[FiberAppProvider]()
-		apiApp := appProvider.Provide("api")
+		apiApp, provideErr := appProvider.Provide(reflect.TypeFor[*TestApiController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 		Expect(apiApp).NotTo(BeNil())
 
 		req := httptest.NewRequest(http.MethodGet, "/ping", http.NoBody)
