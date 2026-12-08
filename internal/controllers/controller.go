@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
@@ -30,6 +31,14 @@ type RequestMappingMethods struct {
 }
 
 type RequestMappingMethod = Enum[RequestMappingMethods]
+
+type errorHandlerScopeKey struct{}
+
+type errorHandlerScope struct {
+	downstreamErr error
+	prev          fiber.ErrorHandler
+	left          bool
+}
 
 type FiberControllerConfig struct {
 	provider  *DefaultAppProvider `@:"Inject"`
@@ -104,6 +113,37 @@ func (this *FiberControllerConfig) getInstanceFilters(instance reflect.Value) []
 	return filters
 }
 
+func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handler) {
+	enter = func(ctx fiber.Ctx) error {
+		prevHandler := fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{})
+		prevScope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
+		scope := &errorHandlerScope{prev: prevHandler}
+		fiber.Locals(ctx, errorHandlerScopeKey{}, scope)
+		defer fiber.Locals(ctx, errorHandlerScopeKey{}, prevScope)
+		fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+
+		nextErr := ctx.Next()
+		if nextErr == nil {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, prevHandler)
+		} else if !scope.left || !errors.Is(nextErr, scope.downstreamErr) {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+		}
+		return nextErr
+	}
+
+	leave = func(ctx fiber.Ctx) error {
+		scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
+		scope.left = true
+		fiber.Locals(ctx, errorHandlerLocalKey{}, scope.prev)
+
+		nextErr := ctx.Next()
+		scope.downstreamErr = nextErr
+		return nextErr
+	}
+
+	return enter, leave
+}
+
 func (this *FiberControllerConfig) PostConstruct() Error {
 	this.logger.Debug("Processing controller", "type", this.parent.Type())
 	instance := this.container.GetInstance(this.parent)
@@ -112,14 +152,10 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		return err
 	}
 
-	var errHandler fiber.ErrorHandler
-	var ctrlErrorHandler fiber.Handler
+	var enterErrHandler, leaveErrHandler fiber.Handler
 	if eh, ok := instance.(FiberErrorHandler); ok {
-		if errHandler = eh.ErrorHandler(); errHandler != nil {
-			ctrlErrorHandler = func(ctx fiber.Ctx) error {
-				fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
-				return ctx.Next()
-			}
+		if errHandler := eh.ErrorHandler(); errHandler != nil {
+			enterErrHandler, leaveErrHandler = scopeErrorHandler(errHandler)
 		}
 	}
 
@@ -170,25 +206,9 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 				}
 			}
 			if len(args) > 1 {
-				if errHandler != nil {
-					enter := func(ctx fiber.Ctx) error {
-						fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
-						nextErr := ctx.Next()
-						if nextErr == nil {
-							fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
-						}
-						return nextErr
-					}
-					leave := func(ctx fiber.Ctx) error {
-						fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
-						nextErr := ctx.Next()
-						if nextErr == nil {
-							fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
-						}
-						return nextErr
-					}
-					args = slices.Insert(args, 1, any(enter))
-					args = append(args, leave)
+				if enterErrHandler != nil {
+					args = slices.Insert(args, 1, any(enterErrHandler))
+					args = append(args, leaveErrHandler)
 				}
 				router.Use(args...)
 			}
@@ -284,8 +304,8 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		}
 
 		finalHandlers := []any{}
-		if ctrlErrorHandler != nil {
-			finalHandlers = append(finalHandlers, ctrlErrorHandler)
+		if enterErrHandler != nil {
+			finalHandlers = append(finalHandlers, enterErrHandler)
 		}
 		finalHandlers = append(finalHandlers, toAny(preTxHandlers)...)
 		if txMgr, ok := this.provider.txManager.Get(); ok {
@@ -293,6 +313,9 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		}
 		finalHandlers = append(finalHandlers, toAny(postTxHandlers)...)
 		finalHandlers = append(finalHandlers, handler)
+		if leaveErrHandler != nil {
+			finalHandlers = append(finalHandlers, leaveErrHandler)
+		}
 
 		switch routeMethod {
 		case RequestMappingMethod{}.New().ALL:
