@@ -133,11 +133,18 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 
 	leave = func(ctx fiber.Ctx) error {
 		scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
+		if scope == nil {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
+			return ctx.Next()
+		}
 		scope.left = true
 		fiber.Locals(ctx, errorHandlerLocalKey{}, scope.prev)
 
 		nextErr := ctx.Next()
 		scope.downstreamErr = nextErr
+		if nextErr == nil {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+		}
 		return nextErr
 	}
 
