@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"sync/atomic"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
@@ -35,9 +36,11 @@ type RequestMappingMethod = Enum[RequestMappingMethods]
 type errorHandlerScopeKey struct{}
 
 type errorHandlerScope struct {
-	downstreamErr error
-	prev          fiber.ErrorHandler
-	left          bool
+	downstreamErr      error
+	prev               fiber.ErrorHandler
+	owner              uint64
+	left               bool
+	downstreamPanicked bool
 }
 
 type FiberControllerConfig struct {
@@ -47,6 +50,8 @@ type FiberControllerConfig struct {
 	parent    Beam
 	// apps      map[string]*fiber.App `@:"Inject"`
 }
+
+var nextErrorHandlerOwner atomic.Uint64
 
 func (this FiberControllerConfig) New(parent Beam, container InitializingContext) *FiberControllerConfig {
 	this.parent = parent
@@ -114,18 +119,27 @@ func (this *FiberControllerConfig) getInstanceFilters(instance reflect.Value) []
 }
 
 func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handler) {
+	owner := nextErrorHandlerOwner.Add(1)
+
 	enter = func(ctx fiber.Ctx) error {
 		prevHandler := fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{})
 		prevScope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
-		scope := &errorHandlerScope{prev: prevHandler}
+		scope := &errorHandlerScope{prev: prevHandler, owner: owner}
 		fiber.Locals(ctx, errorHandlerScopeKey{}, scope)
-		defer fiber.Locals(ctx, errorHandlerScopeKey{}, prevScope)
+		returned := false
+		defer func() {
+			fiber.Locals(ctx, errorHandlerScopeKey{}, prevScope)
+			if !returned && (!scope.left || !scope.downstreamPanicked) {
+				fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+			}
+		}()
 		fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
 
 		nextErr := ctx.Next()
+		returned = true
 		if nextErr == nil {
 			fiber.Locals(ctx, errorHandlerLocalKey{}, prevHandler)
-		} else if !scope.left || !errors.Is(nextErr, scope.downstreamErr) {
+		} else if !scope.left || (!scope.downstreamPanicked && !errors.Is(nextErr, scope.downstreamErr)) {
 			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
 		}
 		return nextErr
@@ -137,10 +151,15 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 			fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
 			return ctx.Next()
 		}
+		if scope.owner != owner {
+			return ctx.Next()
+		}
 		scope.left = true
+		scope.downstreamPanicked = true
 		fiber.Locals(ctx, errorHandlerLocalKey{}, scope.prev)
 
 		nextErr := ctx.Next()
+		scope.downstreamPanicked = false
 		scope.downstreamErr = nextErr
 		if nextErr == nil {
 			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)

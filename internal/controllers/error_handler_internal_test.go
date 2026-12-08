@@ -107,4 +107,109 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("fallback"))
 		Expect(string(body)).To(Equal("fallback:upstream-logger-error"))
 	})
+
+	It("does not modify another controller's scope or handler selection when leave sees a foreign owner", func() {
+		ctrlAHandler := func(ctx fiber.Ctx, err error) error {
+			ctx.Set("X-Error-Source", "controller-a")
+			return ctx.Status(fiber.StatusUnprocessableEntity).SendString("ctrlA:" + err.Error())
+		}
+		ctrlBHandler := func(ctx fiber.Ctx, err error) error {
+			ctx.Set("X-Error-Source", "controller-b")
+			return ctx.Status(fiber.StatusConflict).SendString("ctrlB:" + err.Error())
+		}
+		enterA, _ := scopeErrorHandler(ctrlAHandler)
+		_, leaveB := scopeErrorHandler(ctrlBHandler)
+
+		var scopeSeen *errorHandlerScope
+		app := newTestApp()
+		app.Use("/foreign", enterA, func(ctx fiber.Ctx) error {
+			scopeSeen = fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
+			return ctx.Next()
+		}, leaveB, func(_ fiber.Ctx) error {
+			return errors.New("ctrl-a-boom")
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/foreign/test", http.NoBody)
+		resp, err := app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr := io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+
+		Expect(scopeSeen).NotTo(BeNil())
+		Expect(scopeSeen.left).To(BeFalse())
+		Expect(scopeSeen.downstreamErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
+		Expect(string(body)).To(Equal("ctrlA:ctrl-a-boom"))
+	})
+
+	It("distinguishes middleware panics from downstream panics when recovered upstream", func() {
+		ctrlAHandler := func(ctx fiber.Ctx, err error) error {
+			ctx.Set("X-Error-Source", "controller-a")
+			return ctx.Status(fiber.StatusUnprocessableEntity).SendString("ctrlA:" + err.Error())
+		}
+		ctrlBHandler := func(ctx fiber.Ctx, err error) error {
+			ctx.Set("X-Error-Source", "controller-b")
+			return ctx.Status(fiber.StatusConflict).SendString("ctrlB:" + err.Error())
+		}
+		enterA, leaveA := scopeErrorHandler(ctrlAHandler)
+		enterB, leaveB := scopeErrorHandler(ctrlBHandler)
+
+		app := newTestApp()
+		// Upstream recover middleware outside both controllers
+		app.Use("/panic-flow", func(ctx fiber.Ctx) (retErr error) {
+			defer func() {
+				if r := recover(); r != nil {
+					retErr = errors.New("upstream-recovered")
+				}
+			}()
+			return ctx.Next()
+		})
+		app.Use("/panic-flow", enterA, func(ctx fiber.Ctx) error {
+			err := ctx.Next()
+			if err != nil && ctx.Query("mwPanicOnErr") == "1" {
+				panic("mw-panic-after-downstream-err")
+			}
+			return err
+		}, leaveA)
+		app.Get("/panic-flow/ctrl-b-err", enterB, func(_ fiber.Ctx) error {
+			return errors.New("ctrl-b-err")
+		}, leaveB)
+		app.Get("/panic-flow/ctrl-b-panic", enterB, func(_ fiber.Ctx) error {
+			panic("ctrl-b-panic")
+		}, leaveB)
+		app.Get("/panic-flow/fallback-panic", func(_ fiber.Ctx) error {
+			panic("fallback-panic")
+		})
+
+		// Middleware panics after downstream returned an error -> selects controller-a
+		req := httptest.NewRequest(http.MethodGet, "/panic-flow/ctrl-b-err?mwPanicOnErr=1", http.NoBody)
+		resp, err := app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr := io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
+		Expect(string(body)).To(Equal("ctrlA:upstream-recovered"))
+
+		// Downstream controller-b panics -> preserves controller-b
+		req = httptest.NewRequest(http.MethodGet, "/panic-flow/ctrl-b-panic", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusConflict))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-b"))
+		Expect(string(body)).To(Equal("ctrlB:upstream-recovered"))
+
+		// Downstream route without handler panics -> preserves server fallback
+		req = httptest.NewRequest(http.MethodGet, "/panic-flow/fallback-panic", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("fallback"))
+		Expect(string(body)).To(Equal("fallback:upstream-recovered"))
+	})
 })

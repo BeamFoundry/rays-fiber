@@ -188,6 +188,9 @@ func (this *TestScopedMiddleware) Handler() fiber.Handler {
 		if ctx.Query("preFail") == "1" {
 			return errors.New("pre-next boom")
 		}
+		if ctx.Query("prePanic") == "1" {
+			panic("pre-next panic")
+		}
 		if err := ctx.Next(); err != nil {
 			if ctx.Query("replaceErr") == "1" {
 				return errors.New("replaced downstream err")
@@ -196,6 +199,9 @@ func (this *TestScopedMiddleware) Handler() fiber.Handler {
 		}
 		if ctx.Query("postFail") == "1" {
 			return errors.New("post-next boom")
+		}
+		if ctx.Query("postPanic") == "1" {
+			panic("post-next panic")
 		}
 		return nil
 	}
@@ -281,6 +287,15 @@ func (this *TestScopedDownstreamOwnHandlerController) Fail(
 	_ fiber.Ctx,
 ) error {
 	return errors.New("downstream-own-boom")
+}
+
+func (this *TestScopedDownstreamOwnHandlerController) Panic(
+	_ struct {
+		RequestMapping `Path:"/downstream-own-panic" Method:"GET"`
+	},
+	_ fiber.Ctx,
+) error {
+	panic("downstream-own-panic")
 }
 
 var _ FiberErrorHandler = &TestScopedDownstreamOwnHandlerController{}
@@ -625,12 +640,33 @@ var _ = Describe("FiberErrorHandler", func() {
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("scoped-nomethod"))
 		Expect(body).To(Equal("scoped:post-next boom"))
 
-		// Downstream panics and methodless middleware recovers with its own error -> methodless controller's ErrorHandler handles it
-		resp, body = doGet(app, "/scoped/downstream-panic")
+		// Middleware panics before ctx.Next() (converted to error) -> methodless controller's ErrorHandler handles it
+		resp, body = doGet(app, "/scoped/ok?prePanic=1")
 		Expect(resp.StatusCode).To(Equal(fiber.StatusServiceUnavailable))
 		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("scoped-nomethod"))
 		Expect(body).To(Equal("scoped:recovered panic"))
+
+		// Middleware panics after ctx.Next() succeeds (converted to error) -> methodless controller's ErrorHandler handles it
+		resp, body = doGet(app, "/scoped/ok?postPanic=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusServiceUnavailable))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("scoped-nomethod"))
+		Expect(body).To(Equal("scoped:recovered panic"))
+
+		// Downstream controller without its own handler panics -> preserves server fallback, NOT methodless handler
+		resp, body = doGet(app, "/scoped/downstream-panic")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+		Expect(body).To(Equal("global:recovered panic"))
+
+		// Downstream controller with its own handler panics -> preserves downstream controller's ErrorHandler
+		resp, body = doGet(app, "/scoped/downstream-own-panic")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusForbidden))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("downstream-own"))
+		Expect(body).To(Equal("downstreamOwn:recovered panic"))
 
 		// Downstream fails and methodless middleware replaces it with its own error -> methodless controller's ErrorHandler handles it
 		resp, body = doGet(app, "/scoped/downstream-fallback?replaceErr=1")
