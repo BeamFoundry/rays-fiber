@@ -173,6 +173,76 @@ func (this *TestNoMethodErrorHandlerController) ErrorHandler() fiber.ErrorHandle
 
 var _ FiberErrorHandler = &TestNoMethodErrorHandlerController{}
 
+type TestScopedMiddleware struct{}
+
+func (this *TestScopedMiddleware) Handler() fiber.Handler {
+	return func(ctx fiber.Ctx) error {
+		ctx.Set("X-Scoped-MW", "ran")
+		if ctx.Query("preFail") == "1" {
+			return errors.New("pre-next boom")
+		}
+		if err := ctx.Next(); err != nil {
+			return err
+		}
+		if ctx.Query("postFail") == "1" {
+			return errors.New("post-next boom")
+		}
+		return nil
+	}
+}
+
+type TestScopedNoMethodController struct {
+	TestScopedMiddleware
+	FiberController
+	RequestMapping `Path:"/scoped"`
+}
+
+func (this *TestScopedNoMethodController) ErrorHandler() fiber.ErrorHandler {
+	return func(ctx fiber.Ctx, err error) error {
+		ctx.Set("X-Error-Source", "scoped-nomethod")
+		return ctx.Status(fiber.StatusServiceUnavailable).SendString("scoped:" + err.Error())
+	}
+}
+
+var _ FiberErrorHandler = &TestScopedNoMethodController{}
+
+type TestEmptyNoMethodController struct {
+	FiberController
+	RequestMapping `Path:"/empty-nomethod"`
+}
+
+func (this *TestEmptyNoMethodController) ErrorHandler() fiber.ErrorHandler {
+	return func(ctx fiber.Ctx, err error) error {
+		ctx.Set("X-Error-Source", "empty-nomethod")
+		return ctx.Status(fiber.StatusServiceUnavailable).SendString("empty:" + err.Error())
+	}
+}
+
+var _ FiberErrorHandler = &TestEmptyNoMethodController{}
+
+type TestScopedDownstreamOwnHandlerController struct {
+	FiberController
+	RequestMapping `Path:"/scoped"`
+}
+
+func (this *TestScopedDownstreamOwnHandlerController) ErrorHandler() fiber.ErrorHandler {
+	return func(ctx fiber.Ctx, err error) error {
+		ctx.Set("X-Error-Source", "downstream-own")
+		return ctx.Status(fiber.StatusForbidden).SendString("downstreamOwn:" + err.Error())
+	}
+}
+
+func (this *TestScopedDownstreamOwnHandlerController) Fail(
+	_ struct {
+		RequestMapping `Path:"/downstream-own" Method:"GET"`
+	},
+	_ fiber.Ctx,
+) error {
+	return errors.New("downstream-own-boom")
+}
+
+var _ FiberErrorHandler = &TestScopedDownstreamOwnHandlerController{}
+
 type TestApiErrorHandlerController struct {
 	FiberController
 	Server         `Name:"api"`
@@ -301,6 +371,98 @@ var _ = Describe("FiberErrorHandler", func() {
 		resp, _ = doGet(app, "/does-not-exist")
 		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+	})
+
+	It("scopes methodless controller ErrorHandler strictly to its own middleware errors", func() {
+		AddBeamFor(&TestGlobalErrorFiberConfig{})
+		AddBeamFor(&TestScopedNoMethodController{})
+		AddBeamFor(&TestEmptyNoMethodController{})
+		AddBeamFor(&TestScopedDownstreamOwnHandlerController{})
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		app, err := appProvider.Provide(reflect.TypeFor[*TestScopedNoMethodController]())
+		Expect(err).NotTo(HaveOccurred())
+
+		// Mount downstream routes after Initialize so TestScopedNoMethodController's
+		// router.Use("/scoped", ...) deterministically runs before them.
+		app.Get("/scoped/ok", func(ctx fiber.Ctx) error {
+			return ctx.SendString("ok")
+		})
+		app.Get("/scoped/downstream-fallback", func(_ fiber.Ctx) error {
+			return errors.New("downstream-fallback-boom")
+		})
+
+		// Middleware fails before ctx.Next() -> methodless controller's ErrorHandler handles it
+		resp, body := doGet(app, "/scoped/ok?preFail=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusServiceUnavailable))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("scoped-nomethod"))
+		Expect(body).To(Equal("scoped:pre-next boom"))
+
+		// Middleware succeeds and downstream succeeds -> normal 200 OK
+		resp, body = doGet(app, "/scoped/ok")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(BeEmpty())
+		Expect(body).To(Equal("ok"))
+
+		// Middleware fails after ctx.Next() succeeds -> methodless controller's ErrorHandler handles it
+		resp, body = doGet(app, "/scoped/ok?postFail=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusServiceUnavailable))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("scoped-nomethod"))
+		Expect(body).To(Equal("scoped:post-next boom"))
+
+		// Unmatched route under methodless controller prefix -> server/default fallback, NOT methodless handler
+		resp, _ = doGet(app, "/scoped/unmatched")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+
+		// Later route without its own handler -> server/default fallback, NOT methodless handler
+		resp, body = doGet(app, "/scoped/downstream-fallback")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+		Expect(body).To(Equal("global:downstream-fallback-boom"))
+
+		// Later controller with its own non-nil handler -> later controller's handler takes precedence
+		resp, body = doGet(app, "/scoped/downstream-own")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusForbidden))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("downstream-own"))
+		Expect(body).To(Equal("downstreamOwn:downstream-own-boom"))
+
+		// Methodless controller with no middleware at all -> does not hijack ErrNotFound
+		resp, _ = doGet(app, "/empty-nomethod/unmatched")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+	})
+
+	It("preserves fiber.DefaultErrorHandler for unmatched and downstream routes behind a methodless controller", func() {
+		AddBeamFor(&TestScopedNoMethodController{})
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		app, err := appProvider.Provide(reflect.TypeFor[*TestScopedNoMethodController]())
+		Expect(err).NotTo(HaveOccurred())
+
+		app.Get("/scoped/downstream-default", func(_ fiber.Ctx) error {
+			return errors.New("downstream-default-boom")
+		})
+
+		resp, _ := doGet(app, "/scoped/unmatched")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusNotFound))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(BeEmpty())
+
+		resp, body := doGet(app, "/scoped/downstream-default")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusInternalServerError))
+		Expect(resp.Header.Get("X-Scoped-MW")).To(Equal("ran"))
+		Expect(resp.Header.Get("X-Error-Source")).To(BeEmpty())
+		Expect(body).To(Equal("downstream-default-boom"))
 	})
 
 	It("supports per-controller ErrorHandler on secondary servers with FiberConfig fallback", func() {

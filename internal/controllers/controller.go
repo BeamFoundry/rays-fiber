@@ -112,9 +112,10 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		return err
 	}
 
+	var errHandler fiber.ErrorHandler
 	var ctrlErrorHandler fiber.Handler
 	if eh, ok := instance.(FiberErrorHandler); ok {
-		if errHandler := eh.ErrorHandler(); errHandler != nil {
+		if errHandler = eh.ErrorHandler(); errHandler != nil {
 			ctrlErrorHandler = func(ctx fiber.Ctx) error {
 				fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
 				return ctx.Next()
@@ -163,15 +164,32 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		// TODO: Evaluate removing this as we have FiberPathFilter now.
 		if len(methods) == 0 {
 			args := []any{path}
-			if ctrlErrorHandler != nil {
-				args = append(args, ctrlErrorHandler)
-			}
 			for _, middleware := range handlers {
 				if handler, ok := controllerHandlers[reflect.TypeOf(middleware).Elem()]; ok {
 					args = append(args, handler)
 				}
 			}
 			if len(args) > 1 {
+				if errHandler != nil {
+					enter := func(ctx fiber.Ctx) error {
+						fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+						nextErr := ctx.Next()
+						if nextErr == nil {
+							fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
+						}
+						return nextErr
+					}
+					leave := func(ctx fiber.Ctx) error {
+						fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
+						nextErr := ctx.Next()
+						if nextErr == nil {
+							fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+						}
+						return nextErr
+					}
+					args = slices.Insert(args, 1, any(enter))
+					args = append(args, leave)
+				}
 				router.Use(args...)
 			}
 			return nil
