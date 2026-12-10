@@ -1,10 +1,12 @@
 package controllers
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
 	"slices"
+	"sync/atomic"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
@@ -31,6 +33,16 @@ type RequestMappingMethods struct {
 
 type RequestMappingMethod = Enum[RequestMappingMethods]
 
+type errorHandlerScopeKey struct{}
+
+type errorHandlerScope struct {
+	downstreamErr      error
+	prev               fiber.ErrorHandler
+	owner              uint64
+	left               bool
+	downstreamPanicked bool
+}
+
 type FiberControllerConfig struct {
 	provider  *DefaultAppProvider `@:"Inject"`
 	logger    Logging             `@:"Inject"`
@@ -38,6 +50,8 @@ type FiberControllerConfig struct {
 	parent    Beam
 	// apps      map[string]*fiber.App `@:"Inject"`
 }
+
+var nextErrorHandlerOwner atomic.Uint64
 
 func (this FiberControllerConfig) New(parent Beam, container InitializingContext) *FiberControllerConfig {
 	this.parent = parent
@@ -104,17 +118,85 @@ func (this *FiberControllerConfig) getInstanceFilters(instance reflect.Value) []
 	return filters
 }
 
+func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handler, wrap func(fiber.Handler) fiber.Handler) {
+	owner := nextErrorHandlerOwner.Add(1)
+
+	enter = func(ctx fiber.Ctx) error {
+		prevHandler := fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{})
+		prevScope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
+		scope := &errorHandlerScope{prev: prevHandler, owner: owner}
+		fiber.Locals(ctx, errorHandlerScopeKey{}, scope)
+		returned := false
+		defer func() {
+			fiber.Locals(ctx, errorHandlerScopeKey{}, prevScope)
+			if !returned && (!scope.left || !scope.downstreamPanicked) {
+				fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+			}
+		}()
+		fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+
+		nextErr := ctx.Next()
+		returned = true
+		if nextErr == nil {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, prevHandler)
+		} else if !scope.left || (!scope.downstreamPanicked && !errors.Is(nextErr, scope.downstreamErr)) {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+		}
+		return nextErr
+	}
+
+	wrap = func(h fiber.Handler) fiber.Handler {
+		return func(ctx fiber.Ctx) error {
+			err := h(ctx)
+			if scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{}); scope != nil && scope.owner == owner && scope.downstreamPanicked {
+				scope.downstreamPanicked = false
+				scope.downstreamErr = err
+				if err == nil {
+					fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+				}
+			}
+			return err
+		}
+	}
+
+	leave = func(ctx fiber.Ctx) error {
+		scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
+		if scope == nil {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, fiber.ErrorHandler(nil))
+			return ctx.Next()
+		}
+		if scope.owner != owner {
+			return ctx.Next()
+		}
+		scope.left = true
+		scope.downstreamPanicked = true
+		fiber.Locals(ctx, errorHandlerLocalKey{}, scope.prev)
+
+		nextErr := ctx.Next()
+		scope.downstreamPanicked = false
+		scope.downstreamErr = nextErr
+		if nextErr == nil {
+			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+		}
+		return nextErr
+	}
+
+	return enter, leave, wrap
+}
+
 func (this *FiberControllerConfig) PostConstruct() Error {
 	this.logger.Debug("Processing controller", "type", this.parent.Type())
 	instance := this.container.GetInstance(this.parent)
-	app := this.provider.Default()
-	if field := FindFieldForInterface[Server](this.parent.Type()); field != nil {
-		if server := GetFieldFirstTag(field, []string{"_", "Name", "Server"}); server != "" {
-			a := this.provider.Provide(server)
-			if a == nil {
-				return NewError("InvalidServerName", fmt.Sprintf("Server configuration name %s not defined", server))
-			}
-			app = a
+	app, err := this.provider.Provide(this.parent.Type())
+	if err != nil {
+		return err
+	}
+
+	var enterErrHandler, leaveErrHandler fiber.Handler
+	var wrapErrHandler func(fiber.Handler) fiber.Handler
+	if eh, ok := instance.(FiberErrorHandler); ok {
+		if errHandler := eh.ErrorHandler(); errHandler != nil {
+			enterErrHandler, leaveErrHandler, wrapErrHandler = scopeErrorHandler(errHandler)
 		}
 	}
 
@@ -161,10 +243,17 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 			args := []any{path}
 			for _, middleware := range handlers {
 				if handler, ok := controllerHandlers[reflect.TypeOf(middleware).Elem()]; ok {
+					if wrapErrHandler != nil {
+						handler = wrapErrHandler(handler)
+					}
 					args = append(args, handler)
 				}
 			}
 			if len(args) > 1 {
+				if enterErrHandler != nil {
+					args = slices.Insert(args, 1, any(enterErrHandler))
+					args = append(args, leaveErrHandler)
+				}
 				router.Use(args...)
 			}
 			return nil
@@ -258,12 +347,42 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 			}
 		}
 
-		finalHandlers := toAny(preTxHandlers)
+		routeHandlers := toAny(preTxHandlers)
 		if txMgr, ok := this.provider.txManager.Get(); ok {
-			finalHandlers = append(finalHandlers, bindTxContextHandler(txMgr))
+			routeHandlers = append(routeHandlers, bindTxContextHandler(txMgr))
 		}
-		finalHandlers = append(finalHandlers, toAny(postTxHandlers)...)
-		finalHandlers = append(finalHandlers, handler)
+		routeHandlers = append(routeHandlers, toAny(postTxHandlers)...)
+		routeHandlers = append(routeHandlers, handler)
+
+		finalHandlers := make([]any, 0, len(routeHandlers)+2)
+		if enterErrHandler != nil {
+			finalHandlers = append(finalHandlers, enterErrHandler)
+			for i, rh := range routeHandlers {
+				//nolint:revive // not required
+				switch h := rh.(type) {
+				case fiber.Handler:
+					routeHandlers[i] = wrapErrHandler(h)
+				case func(fiber.Ctx):
+					routeHandlers[i] = wrapErrHandler(func(ctx fiber.Ctx) error {
+						h(ctx)
+						return nil
+					})
+				case func(fiber.Req, fiber.Res, func() error):
+					routeHandlers[i] = wrapErrHandler(func(ctx fiber.Ctx) error {
+						var nextErr error
+						h(ctx.Req(), ctx.Res(), func() error {
+							nextErr = ctx.Next()
+							return nextErr
+						})
+						return nextErr
+					})
+				}
+			}
+		}
+		finalHandlers = append(finalHandlers, routeHandlers...)
+		if leaveErrHandler != nil {
+			finalHandlers = append(finalHandlers, leaveErrHandler)
+		}
 
 		switch routeMethod {
 		case RequestMappingMethod{}.New().ALL:

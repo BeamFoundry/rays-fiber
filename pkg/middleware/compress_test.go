@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/compress"
@@ -43,7 +44,8 @@ var _ = Describe("Compress", func() {
 		GetContainer().EnableScanning()
 		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
 		appProvider := GetBeamDefaultInstance[FiberAppProvider]()
-		app := appProvider.Default()
+		app, provideErr := appProvider.Provide(reflect.TypeFor[*MiddlewareTestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 
 		req := httptest.NewRequest(http.MethodGet, "/testing/hello", http.NoBody)
 		req.SetBasicAuth("admin", "nimda")

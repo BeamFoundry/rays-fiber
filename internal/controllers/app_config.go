@@ -116,6 +116,8 @@ func (this *FiberServersConfigurationProperties) Listener(name string) fiber.Lis
 
 var _, _ = any(&FiberServersConfigurationProperties{}).(Stereotype)
 
+type errorHandlerLocalKey struct{}
+
 type FiberAppServerConfig struct {
 	Component
 	config             *FiberServersConfigurationProperties `@:"Inject"`
@@ -137,6 +139,16 @@ func (this *FiberAppServerConfig) Config(name string) fiber.Config {
 		for _, app := range apps {
 			app.FiberConfig(&config)
 		}
+	}
+	fallback := config.ErrorHandler
+	if fallback == nil {
+		fallback = fiber.DefaultErrorHandler
+	}
+	config.ErrorHandler = func(ctx fiber.Ctx, err error) error {
+		if handler := fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{}); handler != nil {
+			return handler(ctx, err)
+		}
+		return fallback(ctx, err)
 	}
 	return config
 }

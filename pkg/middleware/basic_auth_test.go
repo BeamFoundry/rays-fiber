@@ -78,7 +78,8 @@ var _ = Describe("BasicAuth", func() {
 		Expect(pass).NotTo(BeEmpty())
 
 		appProvider := GetBeamScopedInstance[FiberAppProvider]()
-		app := appProvider.Default()
+		app, provideErr := appProvider.Provide(reflect.TypeFor[*MiddlewareTestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 
 		req := httptest.NewRequest(http.MethodGet, "/testing/hello", http.NoBody)
 		req.SetBasicAuth("admin", "nimda")

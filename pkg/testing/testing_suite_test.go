@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"testing"
 
 	_ "github.com/BeamFoundry/rays"
@@ -179,7 +180,9 @@ var _ = Describe("TestClient", func() {
 		})
 		It("can get home without login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 			resp := client.GET("/")
 			Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
 			body, err := io.ReadAll(resp.Body)
@@ -200,7 +203,9 @@ var _ = Describe("TestClient", func() {
 		})
 		It("can not get /user without login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 
 			freq := func(_ *http.Request) {}
 			resp := client.GET("/user", freq)

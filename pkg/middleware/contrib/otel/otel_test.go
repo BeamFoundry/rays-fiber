@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -199,7 +200,8 @@ var _ = Describe("Otel", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		appProvider := GetBeamScopedInstance[FiberAppProvider]()
-		app := appProvider.Default()
+		app, provideErr := appProvider.Provide(reflect.TypeFor[*OtelTestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 		Expect(app).NotTo(BeNil())
 
 		req := httptest.NewRequest(http.MethodGet, "/testing/hello", http.NoBody)
@@ -217,7 +219,8 @@ var _ = Describe("Otel", func() {
 		GetContainer().EnableScanning()
 		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
 
-		app := GetBeamScopedInstance[FiberAppProvider]().Default()
+		app, provideErr := GetBeamScopedInstance[FiberAppProvider]().Provide(reflect.TypeFor[*OtelTestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 		req := httptest.NewRequest(http.MethodGet, "/testing/locals", http.NoBody)
 		resp, err := app.Test(req)
 		Expect(err).NotTo(HaveOccurred())
@@ -238,7 +241,8 @@ var _ = Describe("Otel", func() {
 		GetContainer().EnableScanning()
 		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
 
-		app := GetBeamScopedInstance[FiberAppProvider]().Default()
+		app, provideErr := GetBeamScopedInstance[FiberAppProvider]().Provide(reflect.TypeFor[*OtelTestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 		req := httptest.NewRequest(http.MethodGet, "/testing/locals", http.NoBody)
 		resp, err := app.Test(req)
 		Expect(err).NotTo(HaveOccurred())
@@ -264,7 +268,8 @@ var _ = Describe("Otel", func() {
 		GetContainer().EnableScanning()
 		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
 
-		app := GetBeamScopedInstance[FiberAppProvider]().Default()
+		app, provideErr := GetBeamScopedInstance[FiberAppProvider]().Provide(reflect.TypeFor[*OtelTestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 		req := httptest.NewRequest(http.MethodGet, "/testing/locals", http.NoBody)
 		resp, err := app.Test(req)
 		Expect(err).NotTo(HaveOccurred())
