@@ -1,6 +1,7 @@
 package controllers_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -18,9 +19,12 @@ import (
 	. "github.com/BeamFoundry/rays-fiber/internal/controllers"
 )
 
-var httpHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-	fmt.Fprintln(w, "Hello World!")
-})
+var (
+	errBoom     = errors.New("boom")
+	httpHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, "Hello World!")
+	})
+)
 
 type FunErr = func(error)
 
@@ -98,7 +102,81 @@ func (this *TestMethod) FasthttpErr(_ struct{}, _ *fasthttp.RequestCtx) error { 
 
 func (this *TestMethod) FasthttpErrStrict(_ *fasthttp.RequestCtx) error { return nil }
 
+func (this *TestMethod) CanonicalFactory(_ struct{}) f.Handler {
+	return func(_ f.Ctx) error { return nil }
+}
+
+func (this *TestMethod) CanonicalVoidFactory(_ struct{}) func(f.Ctx) {
+	return func(_ f.Ctx) {}
+}
+
+func (this *TestMethod) ExprFactory(_ struct{}) func(f.Req, f.Res) error {
+	return func(_ f.Req, _ f.Res) error { return nil }
+}
+
+func (this *TestMethod) ExprVoidFactory(_ struct{}) func(f.Req, f.Res) {
+	return func(_ f.Req, _ f.Res) {}
+}
+
+func (this *TestMethod) ExprNtFactory(_ struct{}) func(f.Req, f.Res, func() error) error {
+	return func(_ f.Req, _ f.Res, _ func() error) error { return nil }
+}
+
+func (this *TestMethod) ExprNtVoidFactory(_ struct{}) func(f.Req, f.Res, func() error) {
+	return func(_ f.Req, _ f.Res, _ func() error) {}
+}
+
+func (this *TestMethod) ExprNtNoFactory(_ struct{}) func(f.Req, f.Res, func()) error {
+	return func(_ f.Req, _ f.Res, _ func()) error { return nil }
+}
+
+func (this *TestMethod) ExprNtNoVoidFactory(_ struct{}) func(f.Req, f.Res, func()) {
+	return func(_ f.Req, _ f.Res, _ func()) {}
+}
+
+func (this *TestMethod) ExprNtErrFactory(_ struct{}) func(f.Req, f.Res, FunErrErr) error {
+	return func(_ f.Req, _ f.Res, _ FunErrErr) error { return nil }
+}
+
+func (this *TestMethod) ExprNtErrVoidFactory(_ struct{}) func(f.Req, f.Res, FunErrErr) {
+	return func(_ f.Req, _ f.Res, _ FunErrErr) {}
+}
+
+func (this *TestMethod) ExprNtErrNoFactory(_ struct{}) func(f.Req, f.Res, FunErr) error {
+	return func(_ f.Req, _ f.Res, _ FunErr) error { return nil }
+}
+
+func (this *TestMethod) ExprNtErrNoVoidFactory(_ struct{}) func(f.Req, f.Res, FunErr) {
+	return func(_ f.Req, _ f.Res, _ FunErr) {}
+}
+
+func (this *TestMethod) HttpFuncFactory(_ struct{}) func(http.ResponseWriter, *http.Request) {
+	return func(_ http.ResponseWriter, _ *http.Request) {}
+}
+
+func (this *TestMethod) FasthttpHandler(_ struct{}) fasthttp.RequestHandler {
+	return func(_ *fasthttp.RequestCtx) {}
+}
+
+func (this *TestMethod) FasthttpFactory(_ struct{}) func(*fasthttp.RequestCtx) {
+	return func(_ *fasthttp.RequestCtx) {}
+}
+
+func (this *TestMethod) FasthttpErrFactory(_ struct{}) func(*fasthttp.RequestCtx) error {
+	return func(_ *fasthttp.RequestCtx) error { return nil }
+}
+
 func (this *TestMethod) SkipErr(_ error) {}
+
+func (this *TestMethod) SkipMiddlewareHook() f.Handler {
+	return func(_ f.Ctx) error { return nil }
+}
+
+func (this *TestMethod) SkipSliceFactory(_ []string) f.Handler {
+	return func(_ f.Ctx) error { return nil }
+}
+
+func (this *TestMethod) SkipBoom(_ struct{}, _ *fasthttp.RequestCtx) error { return errBoom }
 
 var _ = Describe("ControllerMethod", func() {
 	GetLogger().SetLogLevel(LevelDebug)
@@ -116,7 +194,7 @@ var _ = Describe("ControllerMethod", func() {
 			defaults := []reflect.Value{}
 			if p, ok := Strings(name).CutSuffix("Strict"); ok {
 				name = p
-			} else if Strings(name).HasPrefix("HttpHandler") {
+			} else {
 				defaults = append(defaults, reflect.ValueOf(struct{}{}))
 			}
 			name = CaseUtils(name).SnakeCase().String()
@@ -124,10 +202,31 @@ var _ = Describe("ControllerMethod", func() {
 			Expect(m.Handler(defaults, ctrl)).NotTo(BeNil())
 		}
 	})
-	It("can report error on bad methods", func() {
+	It("can propagate errors from annotated methods", func() {
+		s, ok := t.MethodByName("SkipBoom")
+		Expect(ok).To(BeTrue())
+		m, found := ControllerMethod{}.FromMethod(&s)
+		Expect(found).To(BeTrue())
+		h, ok := m.Handler([]reflect.Value{reflect.ValueOf(struct{}{})}, ctrl).(func(*fasthttp.RequestCtx) error)
+		Expect(ok).To(BeTrue())
+		Expect(h(&fasthttp.RequestCtx{})).To(MatchError(errBoom))
+	})
+	It("can report error on bad methods and ignores strict middleware hooks", func() {
 		s, ok := t.MethodByName("SkipErr")
 		Expect(ok).To(BeTrue())
 		m, found := ControllerMethod{}.FromMethod(&s)
+		Expect(found).To(BeFalse())
+		Expect(m).To(BeNil())
+
+		hook, ok := t.MethodByName("SkipMiddlewareHook")
+		Expect(ok).To(BeTrue())
+		m, found = ControllerMethod{}.FromMethod(&hook)
+		Expect(found).To(BeFalse())
+		Expect(m).To(BeNil())
+
+		sliceFactory, ok := t.MethodByName("SkipSliceFactory")
+		Expect(ok).To(BeTrue())
+		m, found = ControllerMethod{}.FromMethod(&sliceFactory)
 		Expect(found).To(BeFalse())
 		Expect(m).To(BeNil())
 	})

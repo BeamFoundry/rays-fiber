@@ -15,6 +15,7 @@ import (
 	. "github.com/BeamFoundry/rays-fiber/pkg/core"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/valyala/fasthttp"
 )
 
 type RequestMappingMethods struct {
@@ -35,12 +36,47 @@ type RequestMappingMethod = Enum[RequestMappingMethods]
 
 type errorHandlerScopeKey struct{}
 
+type downstreamErrorRecord struct {
+	err     error
+	handler fiber.ErrorHandler
+}
+
 type errorHandlerScope struct {
-	downstreamErr      error
 	prev               fiber.ErrorHandler
+	downstreamErrs     []downstreamErrorRecord
 	owner              uint64
 	left               bool
 	downstreamPanicked bool
+	reroutedPanicked   bool
+}
+
+func sameError(a, b error) bool {
+	ta := reflect.TypeOf(a)
+	if ta != reflect.TypeOf(b) || !ta.Comparable() {
+		return false
+	}
+	//nolint:err113,errorlint // Intentional exact identity check before errors.Is cause fallback
+	return a == b
+}
+
+func (s *errorHandlerScope) recordDownstreamErr(err error, handler fiber.ErrorHandler) {
+	if err != nil {
+		s.downstreamErrs = append(s.downstreamErrs, downstreamErrorRecord{err: err, handler: handler})
+	}
+}
+
+func (s *errorHandlerScope) lookupDownstreamHandler(err error) (fiber.ErrorHandler, bool) {
+	for _, v := range slices.Backward(s.downstreamErrs) {
+		if sameError(err, v.err) {
+			return v.handler, true
+		}
+	}
+	for _, v := range slices.Backward(s.downstreamErrs) {
+		if errors.Is(err, v.err) {
+			return v.handler, true
+		}
+	}
+	return nil, false
 }
 
 type FiberControllerConfig struct {
@@ -124,13 +160,22 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 	enter = func(ctx fiber.Ctx) error {
 		prevHandler := fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{})
 		prevScope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{})
-		scope := &errorHandlerScope{prev: prevHandler, owner: owner}
+		inheritedHandler := prevHandler
+		if prevScope != nil && prevScope.left {
+			inheritedHandler = prevScope.prev
+		}
+		scope := &errorHandlerScope{prev: inheritedHandler, owner: owner}
 		fiber.Locals(ctx, errorHandlerScopeKey{}, scope)
 		returned := false
 		defer func() {
 			fiber.Locals(ctx, errorHandlerScopeKey{}, prevScope)
-			if !returned && (!scope.left || !scope.downstreamPanicked) {
-				fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+			if !returned {
+				if (!scope.left || !scope.downstreamPanicked) && !scope.reroutedPanicked {
+					fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+				}
+				if prevScope != nil && !prevScope.downstreamPanicked {
+					prevScope.reroutedPanicked = true
+				}
 			}
 		}()
 		fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
@@ -138,9 +183,24 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 		nextErr := ctx.Next()
 		returned = true
 		if nextErr == nil {
-			fiber.Locals(ctx, errorHandlerLocalKey{}, prevHandler)
-		} else if !scope.left || (!scope.downstreamPanicked && !errors.Is(nextErr, scope.downstreamErr)) {
-			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+			fiber.Locals(ctx, errorHandlerLocalKey{}, inheritedHandler)
+		} else {
+			selected := fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{})
+			if !scope.left {
+				selected = errHandler
+			} else if !scope.downstreamPanicked {
+				if h, ok := scope.lookupDownstreamHandler(nextErr); ok {
+					selected = h
+				} else {
+					selected = errHandler
+				}
+			}
+			fiber.Locals(ctx, errorHandlerLocalKey{}, selected)
+			if prevScope != nil {
+				prevScope.left = true
+				prevScope.downstreamPanicked = false
+				prevScope.recordDownstreamErr(nextErr, selected)
+			}
 		}
 		return nextErr
 	}
@@ -148,11 +208,25 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 	wrap = func(h fiber.Handler) fiber.Handler {
 		return func(ctx fiber.Ctx) error {
 			err := h(ctx)
-			if scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{}); scope != nil && scope.owner == owner && scope.downstreamPanicked {
-				scope.downstreamPanicked = false
-				scope.downstreamErr = err
-				if err == nil {
-					fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+			if scope := fiber.Locals[*errorHandlerScope](ctx, errorHandlerScopeKey{}); scope != nil && scope.owner == owner {
+				if scope.downstreamPanicked {
+					scope.downstreamPanicked = false
+					if err == nil {
+						scope.downstreamErrs = nil
+						fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+					} else {
+						scope.recordDownstreamErr(err, fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{}))
+					}
+				} else if scope.left || scope.reroutedPanicked {
+					scope.reroutedPanicked = false
+					if err == nil {
+						scope.downstreamErrs = nil
+						fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+					} else if h, ok := scope.lookupDownstreamHandler(err); ok {
+						fiber.Locals(ctx, errorHandlerLocalKey{}, h)
+					} else {
+						fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+					}
 				}
 			}
 			return err
@@ -174,14 +248,154 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 
 		nextErr := ctx.Next()
 		scope.downstreamPanicked = false
-		scope.downstreamErr = nextErr
 		if nextErr == nil {
 			fiber.Locals(ctx, errorHandlerLocalKey{}, errHandler)
+		} else {
+			scope.recordDownstreamErr(nextErr, fiber.Locals[fiber.ErrorHandler](ctx, errorHandlerLocalKey{}))
 		}
 		return nextErr
 	}
 
 	return enter, leave, wrap
+}
+
+func coalesceErr(err, nextErr error) error {
+	if err != nil {
+		return err
+	}
+	return nextErr
+}
+
+func isNilValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+		return rv.IsNil()
+	default:
+		return false
+	}
+}
+
+func adaptToFiberHandler(rh any) (fiber.Handler, bool) {
+	if isNilValue(rh) {
+		return nil, false
+	}
+	switch h := rh.(type) {
+	case fiber.Handler:
+		return h, true
+	case func(fiber.Ctx):
+		return func(ctx fiber.Ctx) error {
+			h(ctx)
+			return nil
+		}, true
+	case func(fiber.Req, fiber.Res) error:
+		return func(ctx fiber.Ctx) error {
+			return h(ctx.Req(), ctx.Res())
+		}, true
+	case func(fiber.Req, fiber.Res):
+		return func(ctx fiber.Ctx) error {
+			h(ctx.Req(), ctx.Res())
+			return nil
+		}, true
+	case func(fiber.Req, fiber.Res, func() error) error:
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			err := h(ctx.Req(), ctx.Res(), func() error {
+				nextErr = ctx.Next()
+				return nextErr
+			})
+			return coalesceErr(err, nextErr)
+		}, true
+	case func(fiber.Req, fiber.Res, func() error):
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			h(ctx.Req(), ctx.Res(), func() error {
+				nextErr = ctx.Next()
+				return nextErr
+			})
+			return nextErr
+		}, true
+	case func(fiber.Req, fiber.Res, func()) error:
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			err := h(ctx.Req(), ctx.Res(), func() {
+				nextErr = ctx.Next()
+			})
+			return coalesceErr(err, nextErr)
+		}, true
+	case func(fiber.Req, fiber.Res, func()):
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			h(ctx.Req(), ctx.Res(), func() {
+				nextErr = ctx.Next()
+			})
+			return nextErr
+		}, true
+	case func(fiber.Req, fiber.Res, func(error) error) error:
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			err := h(ctx.Req(), ctx.Res(), func(nextErrArg error) error {
+				if nextErrArg != nil {
+					nextErr = nextErrArg
+					return nextErrArg
+				}
+				nextErr = ctx.Next()
+				return nextErr
+			})
+			return coalesceErr(err, nextErr)
+		}, true
+	case func(fiber.Req, fiber.Res, func(error) error):
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			h(ctx.Req(), ctx.Res(), func(nextErrArg error) error {
+				if nextErrArg != nil {
+					nextErr = nextErrArg
+					return nextErrArg
+				}
+				nextErr = ctx.Next()
+				return nextErr
+			})
+			return nextErr
+		}, true
+	case func(fiber.Req, fiber.Res, func(error)) error:
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			err := h(ctx.Req(), ctx.Res(), func(nextErrArg error) {
+				if nextErrArg != nil {
+					nextErr = nextErrArg
+					return
+				}
+				nextErr = ctx.Next()
+			})
+			return coalesceErr(err, nextErr)
+		}, true
+	case func(fiber.Req, fiber.Res, func(error)):
+		return func(ctx fiber.Ctx) error {
+			var nextErr error
+			h(ctx.Req(), ctx.Res(), func(nextErrArg error) {
+				if nextErrArg != nil {
+					nextErr = nextErrArg
+					return
+				}
+				nextErr = ctx.Next()
+			})
+			return nextErr
+		}, true
+	case fasthttp.RequestHandler:
+		return func(ctx fiber.Ctx) error {
+			h(ctx.RequestCtx())
+			return nil
+		}, true
+	case func(*fasthttp.RequestCtx) error:
+		return func(ctx fiber.Ctx) error {
+			return h(ctx.RequestCtx())
+		}, true
+	default:
+		return nil, false
+	}
 }
 
 func (this *FiberControllerConfig) PostConstruct() Error {
@@ -358,24 +572,8 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		if enterErrHandler != nil {
 			finalHandlers = append(finalHandlers, enterErrHandler)
 			for i, rh := range routeHandlers {
-				//nolint:revive // not required
-				switch h := rh.(type) {
-				case fiber.Handler:
+				if h, ok := adaptToFiberHandler(rh); ok {
 					routeHandlers[i] = wrapErrHandler(h)
-				case func(fiber.Ctx):
-					routeHandlers[i] = wrapErrHandler(func(ctx fiber.Ctx) error {
-						h(ctx)
-						return nil
-					})
-				case func(fiber.Req, fiber.Res, func() error):
-					routeHandlers[i] = wrapErrHandler(func(ctx fiber.Ctx) error {
-						var nextErr error
-						h(ctx.Req(), ctx.Res(), func() error {
-							nextErr = ctx.Next()
-							return nextErr
-						})
-						return nextErr
-					})
 				}
 			}
 		}

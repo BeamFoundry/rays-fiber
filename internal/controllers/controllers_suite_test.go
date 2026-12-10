@@ -528,6 +528,173 @@ func (this *TestController) MethodFastHttpErr(
 	return nil
 }
 
+func (this *TestController) MethodCanonicalFactory(
+	_ struct {
+		RequestMapping `Path:"/canonicalFactory"`
+	},
+) fiber.Handler {
+	return func(ctx fiber.Ctx) error {
+		return ctx.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodCanonicalVoidFactory(
+	_ struct {
+		RequestMapping `Path:"/canonicalVoidFactory"`
+	},
+) func(fiber.Ctx) {
+	return func(ctx fiber.Ctx) {
+		//nolint:errcheck // Testing
+		ctx.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressFactory(
+	_ struct {
+		RequestMapping `Path:"/expressFactory"`
+	},
+) func(fiber.Req, fiber.Res) error {
+	return func(_ fiber.Req, res fiber.Res) error {
+		return res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressVoidFactory(
+	_ struct {
+		RequestMapping `Path:"/expressVoidFactory"`
+	},
+) func(fiber.Req, fiber.Res) {
+	return func(_ fiber.Req, res fiber.Res) {
+		//nolint:errcheck // Testing
+		res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextFactory"`
+	},
+) func(fiber.Req, fiber.Res, func() error) error {
+	return func(_ fiber.Req, res fiber.Res, _ func() error) error {
+		return res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextVoidFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextVoidFactory"`
+	},
+) func(fiber.Req, fiber.Res, func() error) {
+	return func(_ fiber.Req, res fiber.Res, _ func() error) {
+		//nolint:errcheck // Testing
+		res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextNoFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextNoFactory"`
+	},
+) func(fiber.Req, fiber.Res, func()) error {
+	return func(_ fiber.Req, res fiber.Res, _ func()) error {
+		return res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextNoVoidFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextNoVoidFactory"`
+	},
+) func(fiber.Req, fiber.Res, func()) {
+	return func(_ fiber.Req, res fiber.Res, _ func()) {
+		//nolint:errcheck // Testing
+		res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextErrFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextErrFactory"`
+	},
+) func(fiber.Req, fiber.Res, func(error) error) error {
+	return func(_ fiber.Req, res fiber.Res, _ func(error) error) error {
+		return res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextErrVoidFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextErrVoidFactory"`
+	},
+) func(fiber.Req, fiber.Res, func(error) error) {
+	return func(_ fiber.Req, res fiber.Res, _ func(error) error) {
+		//nolint:errcheck // Testing
+		res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextErrNoFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextErrNoFactory"`
+	},
+) func(fiber.Req, fiber.Res, func(error)) error {
+	return func(_ fiber.Req, res fiber.Res, _ func(error)) error {
+		return res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodExpressNextErrNoVoidFactory(
+	_ struct {
+		RequestMapping `Path:"/expressNextErrNoVoidFactory"`
+	},
+) func(fiber.Req, fiber.Res, func(error)) {
+	return func(_ fiber.Req, res fiber.Res, _ func(error)) {
+		//nolint:errcheck // Testing
+		res.SendString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodHttpFuncFactory(
+	_ struct {
+		RequestMapping `Path:"/httpFuncFactory"`
+	},
+) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "%s", this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodFastHttpHandler(
+	_ struct {
+		RequestMapping `Path:"/fastHttpHandler"`
+	},
+) fasthttp.RequestHandler {
+	return func(ctx *fasthttp.RequestCtx) {
+		ctx.SetBodyString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodFastHttpFactory(
+	_ struct {
+		RequestMapping `Path:"/fastHttpFactory"`
+	},
+) func(*fasthttp.RequestCtx) {
+	return func(ctx *fasthttp.RequestCtx) {
+		ctx.SetBodyString(this.beam.GetValue())
+	}
+}
+
+func (this *TestController) MethodFastHttpErrFactory(
+	_ struct {
+		RequestMapping `Path:"/fastHttpErrFactory"`
+	},
+) func(*fasthttp.RequestCtx) error {
+	return func(ctx *fasthttp.RequestCtx) error {
+		ctx.SetBodyString(this.beam.GetValue())
+		return nil
+	}
+}
+
 type TestNoMappingController struct {
 	Controller
 	TestGroupMiddleware
@@ -648,6 +815,7 @@ var _ = Describe("Controller", func() {
 		err := GetContainer().Initialize()
 		Expect(err).NotTo(HaveOccurred())
 
+		hello("/testing", "App, Group", "Group")
 		hello("/nomapping/hello1", "App, Group", "Group")
 		hello("/nomappingpath/hello1", "App, Group", "Group")
 		hello("/testing/hello1", "App, Group", "Group")
@@ -666,9 +834,26 @@ var _ = Describe("Controller", func() {
 		hello("/testing/expressNextErrNo", "App, Group", "")
 		hello("/testing/expressNextErrNoVoid", "App, Group", "")
 		hello("/testing/httpHandler", "App, Group", "")
+		hello("/testing/httpHandlerFunc", "App, Group", "")
 		hello("/testing/httpFunc", "App, Group", "")
 		hello("/testing/fastHttp", "App, Group", "")
 		hello("/testing/fastHttpErr", "App, Group", "")
+		hello("/testing/canonicalFactory", "App, Group", "Group")
+		hello("/testing/canonicalVoidFactory", "App, Group", "")
+		hello("/testing/expressFactory", "App, Group", "")
+		hello("/testing/expressVoidFactory", "App, Group", "")
+		hello("/testing/expressNextFactory", "App, Group", "")
+		hello("/testing/expressNextVoidFactory", "App, Group", "")
+		hello("/testing/expressNextNoFactory", "App, Group", "")
+		hello("/testing/expressNextNoVoidFactory", "App, Group", "")
+		hello("/testing/expressNextErrFactory", "App, Group", "")
+		hello("/testing/expressNextErrVoidFactory", "App, Group", "")
+		hello("/testing/expressNextErrNoFactory", "App, Group", "")
+		hello("/testing/expressNextErrNoVoidFactory", "App, Group", "")
+		hello("/testing/httpFuncFactory", "App, Group", "")
+		hello("/testing/fastHttpHandler", "App, Group", "")
+		hello("/testing/fastHttpFactory", "App, Group", "")
+		hello("/testing/fastHttpErrFactory", "App, Group", "")
 	})
 
 	It("can use a customizer", func() {
