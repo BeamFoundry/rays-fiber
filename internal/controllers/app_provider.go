@@ -38,11 +38,7 @@ var _, _ = any(&DefaultAppProvider{}).(Stereotype)
 
 var _ FiberAppProvider = &DefaultAppProvider{}
 
-func (this *DefaultAppProvider) Default() *fiber.App {
-	return this.Provide("primary")
-}
-
-func (this *DefaultAppProvider) Provide(name string) *fiber.App {
+func (this *DefaultAppProvider) provide(name string) *fiber.App {
 	if app, ok := this.apps[name]; ok {
 		return app
 	} else if this.appsConfig.Exists(name) {
@@ -56,6 +52,23 @@ func (this *DefaultAppProvider) Provide(name string) *fiber.App {
 		return app
 	}
 	return nil
+}
+
+// Provide implements [core.FiberAppProvider].
+func (this *DefaultAppProvider) Provide(controllerType reflect.Type) (*fiber.App, Error) {
+	app := this.provide("primary")
+	if controllerType != nil {
+		if field := FindFieldForInterface[Server](controllerType); field != nil {
+			if server := GetFieldFirstTag(field, []string{"_", "Name", "Server"}); server != "" {
+				a := this.provide(server)
+				if a == nil {
+					return nil, NewError("InvalidServerName", fmt.Sprintf("Server configuration name %s not defined", server))
+				}
+				app = a
+			}
+		}
+	}
+	return app, nil
 }
 
 func (this *DefaultAppProvider) customize(name string, app *fiber.App) {
@@ -186,7 +199,7 @@ func (this *DefaultAppProvider) Shutdown() Error {
 func (this *DefaultAppProvider) PostConstruct() Error {
 	this.apps = map[string]*fiber.App{}
 	for name := range this.appsConfig.config.servers {
-		this.Provide(name)
+		this.provide(name)
 	}
 	return nil
 }

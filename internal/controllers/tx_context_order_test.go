@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
@@ -165,7 +166,8 @@ var _ = Describe("Transaction context middleware ordering", func() {
 		Expect(GetContainer().Initialize()).To(Succeed())
 
 		rec.txMgr = GetBeamScopedInstance[TransactionManager]()
-		app := GetBeamScopedInstance[FiberAppProvider]().Default()
+		app, provideErr := GetBeamScopedInstance[FiberAppProvider]().Provide(reflect.TypeFor[*TestTxOrderController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 
 		req := httptest.NewRequest(http.MethodGet, "/tx-order/method", http.NoBody)
 		resp, err := app.Test(req)
@@ -198,7 +200,8 @@ var _ = Describe("Transaction context middleware ordering", func() {
 		Expect(GetContainer().Initialize()).To(Succeed())
 
 		rec.txMgr = GetBeamScopedInstance[TransactionManager]()
-		app := GetBeamScopedInstance[FiberAppProvider]().Default()
+		app, provideErr := GetBeamScopedInstance[FiberAppProvider]().Provide(reflect.TypeFor[*TestPlainController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 
 		req := httptest.NewRequest(http.MethodGet, "/ping-filter", http.NoBody)
 		req.SetBasicAuth("user", "pass")

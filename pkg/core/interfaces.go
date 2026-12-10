@@ -1,6 +1,8 @@
 package core
 
 import (
+	"reflect"
+
 	"github.com/gofiber/fiber/v3"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
@@ -105,12 +107,16 @@ type FiberPathFilter interface {
 // Example:
 //
 //	appProvider := GetBeamScopedInstance[FiberAppProvider]()
+//	app, err := appProvider.Provide(reflect.TypeFor[*MyController]())
 type FiberAppProvider interface {
-	// Provide() will return the [fiber.App] instance.
-	Provide(name string) *fiber.App
-
-	// Default() will return the default [fiber.App], like Provide("primary") would.
-	Default() *fiber.App
+	// Provide() will return the [fiber.App] instance associated with the given controller type.
+	//
+	// The parameter must be the [reflect.Type] of a [FiberController] marked struct pointer
+	// (for example, reflect.TypeFor[*MyController]()). If the controller type embeds a [core.Server]
+	// annotation, Provide() resolves the [fiber.App] configured for that server name; otherwise it
+	// returns the default "primary" [fiber.App]. If the annotated server name is not configured,
+	// Provide() returns a nil app and an InvalidServerName [Error].
+	Provide(controllerType reflect.Type) (*fiber.App, Error)
 
 	// Shutdown() will end all instances.
 	Shutdown() Error
@@ -122,6 +128,36 @@ type FiberAppProvider interface {
 // [FiberConfig] on a different server than the one defined in "primary" configuration.
 type FiberConfig interface {
 	FiberConfig(*fiber.Config)
+}
+
+// FiberErrorHandler is an optional interface that a [FiberController] may implement
+// to provide a custom [fiber.ErrorHandler] scoped to the routes registered by that controller.
+//
+// When an error is returned while handling a request routed to a controller implementing
+// FiberErrorHandler, its ErrorHandler() takes precedence over any global ErrorHandler
+// configured via [FiberConfig] and over [fiber.DefaultErrorHandler].
+//
+// If ErrorHandler() returns nil, or for routes belonging to controllers that do not
+// implement FiberErrorHandler (or unmatched routes), error handling falls back to the
+// [FiberConfig] ErrorHandler if defined, or to [fiber.DefaultErrorHandler].
+//
+// Example:
+//
+//	type ApiController struct {
+//	  FiberController
+//	  RequestMapping `Path:"/api"`
+//	}
+//
+//	// ErrorHandler implements [core.FiberErrorHandler].
+//	func (this *ApiController) ErrorHandler() fiber.ErrorHandler {
+//	  return func(ctx fiber.Ctx, err error) error {
+//	    return ctx.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+//	  }
+//	}
+type FiberErrorHandler interface {
+	// ErrorHandler returns the [fiber.ErrorHandler] function used to process errors
+	// produced by this controller's routes.
+	ErrorHandler() fiber.ErrorHandler
 }
 
 // FiberListenConfig is an interface a [Component] must implements to have an object that can change the default [fiber.ListenConfig].
@@ -152,7 +188,7 @@ type FiberPreTxHandler interface {
 //
 // NOTE: The Timeout middleware is only [FiberFilterHandler] provided.
 //
-// WARNING: FiberFilterHandler can only be used is [FiberController].
+// WARNING: FiberFilterHandler can only be used in [FiberController].
 type FiberFilterHandler interface {
 	Filter(fiber.Handler) fiber.Handler
 }

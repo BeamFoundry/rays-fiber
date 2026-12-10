@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"testing"
 
 	_ "github.com/BeamFoundry/rays"
@@ -244,7 +245,9 @@ var _ = Describe("FiberSecurityAppHandler", func() {
 		})
 		It("can get home without login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 			resp := client.GET("/")
 			Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
 			body, err := io.ReadAll(resp.Body)
@@ -253,13 +256,17 @@ var _ = Describe("FiberSecurityAppHandler", func() {
 		})
 		It("can get the login page", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 			resp := client.GET("/login")
 			Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
 		})
 		It("can get /api/get with basic login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 			resp := client.GET("/api/get")
 			Expect(resp.StatusCode).To(Equal(fiber.StatusUnauthorized))
 
@@ -268,7 +275,9 @@ var _ = Describe("FiberSecurityAppHandler", func() {
 		})
 		It("can post /api/post with basic login & csrf", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 			resp := client.GET("/api/get")
 			Expect(resp.StatusCode).To(Equal(fiber.StatusUnauthorized))
 
@@ -289,7 +298,9 @@ var _ = Describe("FiberSecurityAppHandler", func() {
 		})
 		It("can post /api/nocsrf with basic login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 			form := url.Values{}
 			form.Set("data", "data")
 			resp := client.POST("/api/nocsrf", form)
@@ -300,7 +311,9 @@ var _ = Describe("FiberSecurityAppHandler", func() {
 		})
 		It("can not get /user without login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			client := TestClient{}.New(appProvider.Default())
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
+			client := TestClient{}.New(app)
 
 			resp := client.GET("/user")
 			Expect(resp.StatusCode).To(Equal(fiber.StatusFound))
@@ -360,7 +373,8 @@ var _ = Describe("FiberSecurityAppHandler", func() {
 		})
 		It("can not get /user without login", func() {
 			appProvider := GetBeamScopedInstance[FiberAppProvider]()
-			app := appProvider.Default()
+			app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+			Expect(provideErr).NotTo(HaveOccurred())
 
 			client := TestClient{}.New(app)
 
