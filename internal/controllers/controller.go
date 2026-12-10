@@ -51,12 +51,20 @@ type errorHandlerScope struct {
 }
 
 func sameError(a, b error) bool {
-	ta := reflect.TypeOf(a)
-	if ta != reflect.TypeOf(b) || !ta.Comparable() {
+	va := reflect.ValueOf(a)
+	if va.Comparable() {
+		//nolint:err113,errorlint // Intentional exact identity check before errors.Is cause fallback
+		return a == b
+	}
+	//nolint:govet // Intentional DeepEqual fallback for non-comparable error values
+	return reflect.TypeOf(a) == reflect.TypeOf(b) && reflect.DeepEqual(a, b)
+}
+
+func matchesError(err, target error) bool {
+	if !reflect.ValueOf(target).Comparable() {
 		return false
 	}
-	//nolint:err113,errorlint // Intentional exact identity check before errors.Is cause fallback
-	return a == b
+	return errors.Is(err, target)
 }
 
 func (s *errorHandlerScope) recordDownstreamErr(err error, handler fiber.ErrorHandler) {
@@ -72,7 +80,7 @@ func (s *errorHandlerScope) lookupDownstreamHandler(err error) (fiber.ErrorHandl
 		}
 	}
 	for _, v := range slices.Backward(s.downstreamErrs) {
-		if errors.Is(err, v.err) {
+		if matchesError(err, v.err) {
 			return v.handler, true
 		}
 	}
@@ -182,6 +190,9 @@ func scopeErrorHandler(errHandler fiber.ErrorHandler) (enter, leave fiber.Handle
 
 		nextErr := ctx.Next()
 		returned = true
+		if prevScope != nil {
+			prevScope.reroutedPanicked = false
+		}
 		if nextErr == nil {
 			fiber.Locals(ctx, errorHandlerLocalKey{}, inheritedHandler)
 		} else {
@@ -555,9 +566,12 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 			filters = append(filters, routeFilters...)
 		}
 		slices.Reverse(filters)
-		for _, filter := range filters {
-			if h, ok := handler.(fiber.Handler); ok {
-				handler = any(filter.Filter(h))
+		if len(filters) > 0 {
+			if h, ok := adaptToFiberHandler(handler); ok {
+				for _, filter := range filters {
+					h = filter.Filter(h)
+				}
+				handler = any(h)
 			}
 		}
 

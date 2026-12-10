@@ -1,4 +1,5 @@
-BENCH_REPORT ?= bench-report.json
+DEFAULT_BENCH_REPORT := bench-report.json
+BENCH_REPORT ?= $(DEFAULT_BENCH_REPORT)
 BENCH_METRIC ?= median
 
 .PHONY: all
@@ -15,12 +16,12 @@ fix: fmt
 
 .PHONY: clean
 clean:
-	rm -f -- coverprofile.out "$(BENCH_REPORT)"
+	rm -f -- coverprofile.out "$(DEFAULT_BENCH_REPORT)"
 
 .PHONY: test
 test: fmt
 	golangci-lint run ./...
-	ginkgo run -cover ./...
+	ginkgo run -cover --label-filter="!benchmark" ./...
 
 .PHONY: benchmark
 benchmark:

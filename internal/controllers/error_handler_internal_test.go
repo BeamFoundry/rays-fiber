@@ -21,6 +21,14 @@ func (e uncomparableTestError) Error() string {
 	return "uncomparable"
 }
 
+type ifaceDetailTestError struct {
+	detail any
+}
+
+func (e ifaceDetailTestError) Error() string {
+	return "iface-detail"
+}
+
 var _ = Describe("scopeErrorHandler internal edge cases", func() {
 	newTestApp := func() *fiber.App {
 		return fiber.New(fiber.Config{
@@ -377,8 +385,15 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 			}
 		})
 		app.Use("/logger-scope", enterA, loggerA, replacerA, leaveA)
-		app.Get("/logger-scope/fail", enterB, wrapB(func(_ fiber.Ctx) error {
-			return errors.New("ctrl-b-err")
+		app.Get("/logger-scope/fail", enterB, wrapB(func(ctx fiber.Ctx) error {
+			switch ctx.Query("errKind") {
+			case "uncomparable":
+				return uncomparableTestError{tags: []string{"b"}}
+			case "iface-uncomparable":
+				return ifaceDetailTestError{detail: []string{"b"}}
+			default:
+				return errors.New("ctrl-b-err")
+			}
 		}), leaveB)
 
 		// Unchanged downstream error -> logger invokes controller B's handler
@@ -390,6 +405,36 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusConflict))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-b"))
 		Expect(string(body)).To(Equal("ctrlB:ctrl-b-err"))
+
+		// Unchanged uncomparable struct error -> preserves controller B's handler without panicking
+		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=uncomparable", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusConflict))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-b"))
+		Expect(string(body)).To(Equal("ctrlB:uncomparable"))
+
+		// Unchanged interface-field uncomparable error -> preserves controller B's handler without panicking
+		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=iface-uncomparable", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusConflict))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-b"))
+		Expect(string(body)).To(Equal("ctrlB:iface-detail"))
+
+		// Replacing an uncomparable downstream error -> selects controller A without panicking in errors.Is
+		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=iface-uncomparable&action=replace", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
+		Expect(string(body)).To(Equal("ctrlA:ctrl-a-replacement"))
 
 		// Replacement error -> wrapA selects controller A BEFORE logger runs ErrorHandler
 		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?action=replace", http.NoBody)
@@ -636,8 +681,15 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusBadGateway))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-c"))
 
-		// Uncomparable errors do not panic in sameError.
-		Expect(sameError(uncomparableTestError{tags: []string{"a"}}, uncomparableTestError{tags: []string{"a"}})).To(BeFalse())
+		// Uncomparable errors do not panic in sameError or matchesError.
+		u1 := uncomparableTestError{tags: []string{"a"}}
+		u2 := uncomparableTestError{tags: []string{"b"}}
+		i1 := ifaceDetailTestError{detail: []string{"a"}}
+		Expect(sameError(u1, u1)).To(BeTrue())
+		Expect(sameError(u1, u2)).To(BeFalse())
+		Expect(sameError(i1, i1)).To(BeTrue())
+		Expect(matchesError(u1, u1)).To(BeFalse())
+		Expect(matchesError(i1, i1)).To(BeFalse())
 	})
 
 	It("attributes recovered RestartRouting panics returning a new error to A while preserving B on unhandled panics", func() {
@@ -649,8 +701,13 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 			ctx.Set("X-Error-Source", "controller-b")
 			return ctx.Status(fiber.StatusConflict).SendString("ctrlB:" + err.Error())
 		}
+		ctrlCHandler := func(ctx fiber.Ctx, err error) error {
+			ctx.Set("X-Error-Source", "controller-c")
+			return ctx.Status(fiber.StatusBadGateway).SendString("ctrlC:" + err.Error())
+		}
 		enterA, leaveA, wrapA := scopeErrorHandler(ctrlAHandler)
 		enterB, leaveB, wrapB := scopeErrorHandler(ctrlBHandler)
+		enterC, leaveC, wrapC := scopeErrorHandler(ctrlCHandler)
 
 		app := newTestApp()
 		app.Use("/rr-panic", func(ctx fiber.Ctx) (retErr error) {
@@ -661,6 +718,8 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 			}()
 			return ctx.Next()
 		})
+		var recoveredB any
+		var rerouteBErr, rerouteCErr error
 		app.Get("/rr-panic/a", enterA, wrapA(func(ctx fiber.Ctx) (retErr error) {
 			if ctx.Query("recover") == "1" {
 				defer func() {
@@ -669,12 +728,25 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 					}
 				}()
 			}
+			if ctx.Query("thenChildAndPanic") == "1" {
+				func() {
+					defer func() { recoveredB = recover() }()
+					ctx.Path("/rr-panic-b")
+					rerouteBErr = ctx.RestartRouting()
+				}()
+				ctx.Path("/rr-panic-c")
+				rerouteCErr = ctx.RestartRouting()
+				panic("a-later-panic")
+			}
 			ctx.Path("/rr-panic-b")
 			return ctx.RestartRouting()
 		}), leaveA)
 		app.Get("/rr-panic-b", enterB, wrapB(func(_ fiber.Ctx) error {
 			panic("b-boom")
 		}), leaveB)
+		app.Get("/rr-panic-c", enterC, wrapC(func(ctx fiber.Ctx) error {
+			return ctx.SendString("c-ok")
+		}), leaveC)
 
 		// Unhandled panic from B propagates out of A -> preserves B's error handler.
 		resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/rr-panic/a", http.NoBody))
@@ -693,6 +765,18 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
 		Expect(string(body)).To(Equal("ctrlA:a-recovered-err"))
+
+		// Recovered B panic followed by normal child C return and later panic in A -> selects A's error handler.
+		resp, err = app.Test(httptest.NewRequest(http.MethodGet, "/rr-panic/a?thenChildAndPanic=1", http.NoBody))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(recoveredB).To(Equal("b-boom"))
+		Expect(rerouteBErr).NotTo(HaveOccurred())
+		Expect(rerouteCErr).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
+		Expect(string(body)).To(Equal("ctrlA:upstream-recovered"))
 	})
 
 	It("adapts supported endpoint signatures and leaves nil, net/http, or unsupported values unwrapped", func() {

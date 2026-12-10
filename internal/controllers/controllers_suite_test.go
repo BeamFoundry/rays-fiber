@@ -225,7 +225,8 @@ type TestController struct {
 	TestGroupMiddleware
 	TestFilterGroup
 	TestRestrictedPathMiddleware
-	beam *BeamWithValue `@:"Inject"`
+	beam                  *BeamWithValue `@:"Inject"`
+	canonicalFactoryCalls int
 }
 
 func (this *TestController) Testing(ctx fiber.Ctx) error {
@@ -533,6 +534,7 @@ func (this *TestController) MethodCanonicalFactory(
 		RequestMapping `Path:"/canonicalFactory"`
 	},
 ) fiber.Handler {
+	this.canonicalFactoryCalls++
 	return func(ctx fiber.Ctx) error {
 		return ctx.SendString(this.beam.GetValue())
 	}
@@ -771,6 +773,20 @@ func (this *TestInvalidController) Hello(
 	return ctx.SendString("hello")
 }
 
+type TestNilFactoryController struct {
+	Controller
+	RequestMapping `Path:"/nilfactory"`
+	TestFilterGroup
+}
+
+func (this *TestNilFactoryController) NilHandler(
+	_ struct {
+		RequestMapping `Path:"/nil"`
+	},
+) fiber.Handler {
+	return nil
+}
+
 var _ = Describe("Controller", func() {
 	hello := func(path, header, filter string) {
 		appProvider := GetBeamScopedInstance[FiberAppProvider]()
@@ -815,6 +831,9 @@ var _ = Describe("Controller", func() {
 		err := GetContainer().Initialize()
 		Expect(err).NotTo(HaveOccurred())
 
+		ctrl := GetBeamScopedInstance[*TestController]()
+		Expect(ctrl.canonicalFactoryCalls).To(Equal(1))
+
 		hello("/testing", "App, Group", "Group")
 		hello("/nomapping/hello1", "App, Group", "Group")
 		hello("/nomappingpath/hello1", "App, Group", "Group")
@@ -822,38 +841,50 @@ var _ = Describe("Controller", func() {
 		hello("/testing/hello2", "App, Group, Path", "Path")
 		hello("/testing/hello3", "App, Group, Path", "Path")
 		hello("/testing/canonical", "App, Group", "Group")
-		hello("/testing/canonicalVoid", "App, Group", "")
-		hello("/testing/express", "App, Group", "")
-		hello("/testing/expressVoid", "App, Group", "")
-		hello("/testing/expressNext", "App, Group", "")
-		hello("/testing/expressNextVoid", "App, Group", "")
-		hello("/testing/expressNextNo", "App, Group", "")
-		hello("/testing/expressNextNoVoid", "App, Group", "")
-		hello("/testing/expressNextErr", "App, Group", "")
-		hello("/testing/expressNextErrVoid", "App, Group", "")
-		hello("/testing/expressNextErrNo", "App, Group", "")
-		hello("/testing/expressNextErrNoVoid", "App, Group", "")
+		hello("/testing/canonicalVoid", "App, Group", "Group")
+		hello("/testing/express", "App, Group", "Group")
+		hello("/testing/expressVoid", "App, Group", "Group")
+		hello("/testing/expressNext", "App, Group", "Group")
+		hello("/testing/expressNextVoid", "App, Group", "Group")
+		hello("/testing/expressNextNo", "App, Group", "Group")
+		hello("/testing/expressNextNoVoid", "App, Group", "Group")
+		hello("/testing/expressNextErr", "App, Group", "Group")
+		hello("/testing/expressNextErrVoid", "App, Group", "Group")
+		hello("/testing/expressNextErrNo", "App, Group", "Group")
+		hello("/testing/expressNextErrNoVoid", "App, Group", "Group")
 		hello("/testing/httpHandler", "App, Group", "")
 		hello("/testing/httpHandlerFunc", "App, Group", "")
 		hello("/testing/httpFunc", "App, Group", "")
-		hello("/testing/fastHttp", "App, Group", "")
-		hello("/testing/fastHttpErr", "App, Group", "")
+		hello("/testing/fastHttp", "App, Group", "Group")
+		hello("/testing/fastHttpErr", "App, Group", "Group")
 		hello("/testing/canonicalFactory", "App, Group", "Group")
-		hello("/testing/canonicalVoidFactory", "App, Group", "")
-		hello("/testing/expressFactory", "App, Group", "")
-		hello("/testing/expressVoidFactory", "App, Group", "")
-		hello("/testing/expressNextFactory", "App, Group", "")
-		hello("/testing/expressNextVoidFactory", "App, Group", "")
-		hello("/testing/expressNextNoFactory", "App, Group", "")
-		hello("/testing/expressNextNoVoidFactory", "App, Group", "")
-		hello("/testing/expressNextErrFactory", "App, Group", "")
-		hello("/testing/expressNextErrVoidFactory", "App, Group", "")
-		hello("/testing/expressNextErrNoFactory", "App, Group", "")
-		hello("/testing/expressNextErrNoVoidFactory", "App, Group", "")
+		hello("/testing/canonicalFactory", "App, Group", "Group")
+		Expect(ctrl.canonicalFactoryCalls).To(Equal(1))
+		hello("/testing/canonicalVoidFactory", "App, Group", "Group")
+		hello("/testing/expressFactory", "App, Group", "Group")
+		hello("/testing/expressVoidFactory", "App, Group", "Group")
+		hello("/testing/expressNextFactory", "App, Group", "Group")
+		hello("/testing/expressNextVoidFactory", "App, Group", "Group")
+		hello("/testing/expressNextNoFactory", "App, Group", "Group")
+		hello("/testing/expressNextNoVoidFactory", "App, Group", "Group")
+		hello("/testing/expressNextErrFactory", "App, Group", "Group")
+		hello("/testing/expressNextErrVoidFactory", "App, Group", "Group")
+		hello("/testing/expressNextErrNoFactory", "App, Group", "Group")
+		hello("/testing/expressNextErrNoVoidFactory", "App, Group", "Group")
 		hello("/testing/httpFuncFactory", "App, Group", "")
-		hello("/testing/fastHttpHandler", "App, Group", "")
-		hello("/testing/fastHttpFactory", "App, Group", "")
-		hello("/testing/fastHttpErrFactory", "App, Group", "")
+		hello("/testing/fastHttpHandler", "App, Group", "Group")
+		hello("/testing/fastHttpFactory", "App, Group", "Group")
+		hello("/testing/fastHttpErrFactory", "App, Group", "Group")
+	})
+
+	It("rejects a nil canonical factory handler even when filters are configured", func() {
+		AddBeamFor(&TestControllerConfiguration{})
+		AddBeamFor(&TestNilFactoryController{})
+		GetContainer().EnableScanning()
+		Expect(func() {
+			//nolint:errcheck // Expected panic from Fiber on nil handler registration
+			GetContainer().Initialize()
+		}).To(Panic())
 	})
 
 	It("can use a customizer", func() {

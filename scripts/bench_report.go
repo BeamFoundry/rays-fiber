@@ -18,6 +18,8 @@ type ginkgoSuiteReport struct {
 }
 
 type ginkgoSpecReport struct {
+	LeafNodeType  string              `json:"LeafNodeType"`
+	LeafNodeText  string              `json:"LeafNodeText"`
 	State         string              `json:"State"`
 	ReportEntries []ginkgoReportEntry `json:"ReportEntries"`
 }
@@ -331,9 +333,30 @@ func main() {
 		os.Exit(1)
 	}
 
-	found := 0
+	var incompleteSpecs []string
+	var experiments []gmeasureExperiment
 	for _, suite := range suites {
 		for _, spec := range suite.SpecReports {
+			switch spec.State {
+			case "passed":
+			case "skipped":
+				continue
+			default:
+				name := spec.LeafNodeText
+				if name == "" {
+					name = spec.LeafNodeType
+				}
+				if name == "" {
+					name = "<unnamed spec>"
+				}
+				state := spec.State
+				if state == "" {
+					state = "unknown"
+				}
+				incompleteSpecs = append(incompleteSpecs, fmt.Sprintf("%s (%s)", name, state))
+				continue
+			}
+
 			for _, entry := range spec.ReportEntries {
 				if entry.Value.AsJSON == "" || strings.HasSuffix(entry.Name, "Ranking") {
 					continue
@@ -345,10 +368,20 @@ func main() {
 				if len(exp.Measurements) == 0 {
 					continue
 				}
-				if renderExperiment(exp, *metric) {
-					found++
-				}
+				experiments = append(experiments, exp)
 			}
+		}
+	}
+
+	if len(incompleteSpecs) > 0 {
+		fmt.Fprintf(os.Stderr, "incomplete benchmark run in %q: %s\n", flag.Arg(0), strings.Join(incompleteSpecs, ", "))
+		os.Exit(1)
+	}
+
+	found := 0
+	for _, exp := range experiments {
+		if renderExperiment(exp, *metric) {
+			found++
 		}
 	}
 

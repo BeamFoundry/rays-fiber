@@ -109,7 +109,7 @@ func (h benchConcreteHTTPHandler) ServeHTTP(w http.ResponseWriter, _ *http.Reque
 	benchWriteHTTP(w, h.mode)
 }
 
-// benchAnnotatedController registers all annotated (direct + factory) rays-fiber method styles.
+// benchAnnotatedController registers all annotated direct rays-fiber method styles.
 type benchAnnotatedController struct {
 	Controller
 	RequestMapping `Path:"/bench"`
@@ -119,7 +119,7 @@ type benchAnnotatedController struct {
 
 func (this *benchAnnotatedController) Canonical(
 	_ struct {
-		RequestMapping `Path:"/annotated/canonical"`
+		RequestMapping `Path:"/canonical"`
 	},
 	ctx fiber.Ctx,
 ) error {
@@ -128,7 +128,7 @@ func (this *benchAnnotatedController) Canonical(
 
 func (this *benchAnnotatedController) CanonicalVoid(
 	_ struct {
-		RequestMapping `Path:"/annotated/canonical_void"`
+		RequestMapping `Path:"/canonical_void"`
 	},
 	ctx fiber.Ctx,
 ) {
@@ -137,7 +137,7 @@ func (this *benchAnnotatedController) CanonicalVoid(
 
 func (this *benchAnnotatedController) Expr(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr"`
+		RequestMapping `Path:"/expr"`
 	},
 	_ fiber.Req, res fiber.Res,
 ) error {
@@ -146,7 +146,7 @@ func (this *benchAnnotatedController) Expr(
 
 func (this *benchAnnotatedController) ExprVoid(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_void"`
+		RequestMapping `Path:"/expr_void"`
 	},
 	_ fiber.Req, res fiber.Res,
 ) {
@@ -155,7 +155,7 @@ func (this *benchAnnotatedController) ExprVoid(
 
 func (this *benchAnnotatedController) ExprNt(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt"`
+		RequestMapping `Path:"/expr_nt"`
 	},
 	_ fiber.Req, res fiber.Res, _ func() error,
 ) error {
@@ -164,7 +164,7 @@ func (this *benchAnnotatedController) ExprNt(
 
 func (this *benchAnnotatedController) ExprNtVoid(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_void"`
+		RequestMapping `Path:"/expr_nt_void"`
 	},
 	_ fiber.Req, res fiber.Res, _ func() error,
 ) {
@@ -173,7 +173,7 @@ func (this *benchAnnotatedController) ExprNtVoid(
 
 func (this *benchAnnotatedController) ExprNtNo(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_no"`
+		RequestMapping `Path:"/expr_nt_no"`
 	},
 	_ fiber.Req, res fiber.Res, _ func(),
 ) error {
@@ -182,7 +182,7 @@ func (this *benchAnnotatedController) ExprNtNo(
 
 func (this *benchAnnotatedController) ExprNtNoVoid(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_no_void"`
+		RequestMapping `Path:"/expr_nt_no_void"`
 	},
 	_ fiber.Req, res fiber.Res, _ func(),
 ) {
@@ -191,7 +191,7 @@ func (this *benchAnnotatedController) ExprNtNoVoid(
 
 func (this *benchAnnotatedController) ExprNtErr(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_err"`
+		RequestMapping `Path:"/expr_nt_err"`
 	},
 	_ fiber.Req, res fiber.Res, _ func(error) error,
 ) error {
@@ -200,7 +200,7 @@ func (this *benchAnnotatedController) ExprNtErr(
 
 func (this *benchAnnotatedController) ExprNtErrVoid(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_err_void"`
+		RequestMapping `Path:"/expr_nt_err_void"`
 	},
 	_ fiber.Req, res fiber.Res, _ func(error) error,
 ) {
@@ -209,7 +209,7 @@ func (this *benchAnnotatedController) ExprNtErrVoid(
 
 func (this *benchAnnotatedController) ExprNtErrNo(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_err_no"`
+		RequestMapping `Path:"/expr_nt_err_no"`
 	},
 	_ fiber.Req, res fiber.Res, _ func(error),
 ) error {
@@ -218,7 +218,7 @@ func (this *benchAnnotatedController) ExprNtErrNo(
 
 func (this *benchAnnotatedController) ExprNtErrNoVoid(
 	_ struct {
-		RequestMapping `Path:"/annotated/expr_nt_err_no_void"`
+		RequestMapping `Path:"/expr_nt_err_no_void"`
 	},
 	_ fiber.Req, res fiber.Res, _ func(error),
 ) {
@@ -227,7 +227,7 @@ func (this *benchAnnotatedController) ExprNtErrNoVoid(
 
 func (this *benchAnnotatedController) HttpFunc(
 	_ struct {
-		RequestMapping `Path:"/annotated/http_func"`
+		RequestMapping `Path:"/http_func"`
 	},
 	w http.ResponseWriter, _ *http.Request,
 ) {
@@ -236,7 +236,7 @@ func (this *benchAnnotatedController) HttpFunc(
 
 func (this *benchAnnotatedController) Fasthttp(
 	_ struct {
-		RequestMapping `Path:"/annotated/fasthttp"`
+		RequestMapping `Path:"/fasthttp"`
 	},
 	ctx *fasthttp.RequestCtx,
 ) {
@@ -245,7 +245,7 @@ func (this *benchAnnotatedController) Fasthttp(
 
 func (this *benchAnnotatedController) FasthttpErr(
 	_ struct {
-		RequestMapping `Path:"/annotated/fasthttp_err"`
+		RequestMapping `Path:"/fasthttp_err"`
 	},
 	ctx *fasthttp.RequestCtx,
 ) error {
@@ -253,11 +253,17 @@ func (this *benchAnnotatedController) FasthttpErr(
 	return nil
 }
 
+// benchFactoryController registers all annotated factory rays-fiber method styles.
+type benchFactoryController struct {
+	Controller
+	RequestMapping `Path:"/bench"`
+}
+
 // --- Annotated factory methods (zero reflection at request time) ---
 
-func (this *benchAnnotatedController) CanonicalFactory(
+func (this *benchFactoryController) CanonicalFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/canonical"`
+		RequestMapping `Path:"/canonical"`
 	},
 ) fiber.Handler {
 	mode := currentBenchMode
@@ -266,9 +272,9 @@ func (this *benchAnnotatedController) CanonicalFactory(
 	}
 }
 
-func (this *benchAnnotatedController) CanonicalVoidFactory(
+func (this *benchFactoryController) CanonicalVoidFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/canonical_void"`
+		RequestMapping `Path:"/canonical_void"`
 	},
 ) func(fiber.Ctx) {
 	mode := currentBenchMode
@@ -277,9 +283,9 @@ func (this *benchAnnotatedController) CanonicalVoidFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprFactory(
+func (this *benchFactoryController) ExprFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr"`
+		RequestMapping `Path:"/expr"`
 	},
 ) func(fiber.Req, fiber.Res) error {
 	mode := currentBenchMode
@@ -288,9 +294,9 @@ func (this *benchAnnotatedController) ExprFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprVoidFactory(
+func (this *benchFactoryController) ExprVoidFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_void"`
+		RequestMapping `Path:"/expr_void"`
 	},
 ) func(fiber.Req, fiber.Res) {
 	mode := currentBenchMode
@@ -299,9 +305,9 @@ func (this *benchAnnotatedController) ExprVoidFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtFactory(
+func (this *benchFactoryController) ExprNtFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt"`
+		RequestMapping `Path:"/expr_nt"`
 	},
 ) func(fiber.Req, fiber.Res, func() error) error {
 	mode := currentBenchMode
@@ -310,9 +316,9 @@ func (this *benchAnnotatedController) ExprNtFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtVoidFactory(
+func (this *benchFactoryController) ExprNtVoidFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_void"`
+		RequestMapping `Path:"/expr_nt_void"`
 	},
 ) func(fiber.Req, fiber.Res, func() error) {
 	mode := currentBenchMode
@@ -321,9 +327,9 @@ func (this *benchAnnotatedController) ExprNtVoidFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtNoFactory(
+func (this *benchFactoryController) ExprNtNoFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_no"`
+		RequestMapping `Path:"/expr_nt_no"`
 	},
 ) func(fiber.Req, fiber.Res, func()) error {
 	mode := currentBenchMode
@@ -332,9 +338,9 @@ func (this *benchAnnotatedController) ExprNtNoFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtNoVoidFactory(
+func (this *benchFactoryController) ExprNtNoVoidFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_no_void"`
+		RequestMapping `Path:"/expr_nt_no_void"`
 	},
 ) func(fiber.Req, fiber.Res, func()) {
 	mode := currentBenchMode
@@ -343,9 +349,9 @@ func (this *benchAnnotatedController) ExprNtNoVoidFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtErrFactory(
+func (this *benchFactoryController) ExprNtErrFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_err"`
+		RequestMapping `Path:"/expr_nt_err"`
 	},
 ) func(fiber.Req, fiber.Res, func(error) error) error {
 	mode := currentBenchMode
@@ -354,9 +360,9 @@ func (this *benchAnnotatedController) ExprNtErrFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtErrVoidFactory(
+func (this *benchFactoryController) ExprNtErrVoidFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_err_void"`
+		RequestMapping `Path:"/expr_nt_err_void"`
 	},
 ) func(fiber.Req, fiber.Res, func(error) error) {
 	mode := currentBenchMode
@@ -365,9 +371,9 @@ func (this *benchAnnotatedController) ExprNtErrVoidFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtErrNoFactory(
+func (this *benchFactoryController) ExprNtErrNoFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_err_no"`
+		RequestMapping `Path:"/expr_nt_err_no"`
 	},
 ) func(fiber.Req, fiber.Res, func(error)) error {
 	mode := currentBenchMode
@@ -376,9 +382,9 @@ func (this *benchAnnotatedController) ExprNtErrNoFactory(
 	}
 }
 
-func (this *benchAnnotatedController) ExprNtErrNoVoidFactory(
+func (this *benchFactoryController) ExprNtErrNoVoidFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/expr_nt_err_no_void"`
+		RequestMapping `Path:"/expr_nt_err_no_void"`
 	},
 ) func(fiber.Req, fiber.Res, func(error)) {
 	mode := currentBenchMode
@@ -387,9 +393,9 @@ func (this *benchAnnotatedController) ExprNtErrNoVoidFactory(
 	}
 }
 
-func (this *benchAnnotatedController) HttpHandlerFunc(
+func (this *benchFactoryController) HttpHandlerFunc(
 	_ struct {
-		RequestMapping `Path:"/factory/http_handler_func"`
+		RequestMapping `Path:"/http_handler_func"`
 	},
 ) http.HandlerFunc {
 	mode := currentBenchMode
@@ -398,17 +404,17 @@ func (this *benchAnnotatedController) HttpHandlerFunc(
 	}
 }
 
-func (this *benchAnnotatedController) HttpHandler(
+func (this *benchFactoryController) HttpHandler(
 	_ struct {
-		RequestMapping `Path:"/factory/http_handler"`
+		RequestMapping `Path:"/http_handler"`
 	},
 ) http.Handler {
 	return benchConcreteHTTPHandler{mode: currentBenchMode}
 }
 
-func (this *benchAnnotatedController) HttpFuncFactory(
+func (this *benchFactoryController) HttpFuncFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/http_func"`
+		RequestMapping `Path:"/http_func"`
 	},
 ) func(http.ResponseWriter, *http.Request) {
 	mode := currentBenchMode
@@ -417,9 +423,9 @@ func (this *benchAnnotatedController) HttpFuncFactory(
 	}
 }
 
-func (this *benchAnnotatedController) FasthttpHandler(
+func (this *benchFactoryController) FasthttpHandler(
 	_ struct {
-		RequestMapping `Path:"/factory/fasthttp_handler"`
+		RequestMapping `Path:"/fasthttp_handler"`
 	},
 ) fasthttp.RequestHandler {
 	mode := currentBenchMode
@@ -428,9 +434,9 @@ func (this *benchAnnotatedController) FasthttpHandler(
 	}
 }
 
-func (this *benchAnnotatedController) FasthttpFactory(
+func (this *benchFactoryController) FasthttpFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/fasthttp"`
+		RequestMapping `Path:"/fasthttp"`
 	},
 ) func(*fasthttp.RequestCtx) {
 	mode := currentBenchMode
@@ -439,9 +445,9 @@ func (this *benchAnnotatedController) FasthttpFactory(
 	}
 }
 
-func (this *benchAnnotatedController) FasthttpErrFactory(
+func (this *benchFactoryController) FasthttpErrFactory(
 	_ struct {
-		RequestMapping `Path:"/factory/fasthttp_err"`
+		RequestMapping `Path:"/fasthttp_err"`
 	},
 ) func(*fasthttp.RequestCtx) error {
 	mode := currentBenchMode
@@ -455,7 +461,7 @@ func (this *benchAnnotatedController) FasthttpErrFactory(
 
 type benchStrictCanonical struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/canonical"`
+	RequestMapping `Path:"/bench/canonical"`
 }
 
 func (this *benchStrictCanonical) Handle(ctx fiber.Ctx) error {
@@ -464,7 +470,7 @@ func (this *benchStrictCanonical) Handle(ctx fiber.Ctx) error {
 
 type benchStrictCanonicalVoid struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/canonical_void"`
+	RequestMapping `Path:"/bench/canonical_void"`
 }
 
 func (this *benchStrictCanonicalVoid) Handle(ctx fiber.Ctx) {
@@ -473,7 +479,7 @@ func (this *benchStrictCanonicalVoid) Handle(ctx fiber.Ctx) {
 
 type benchStrictExpr struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr"`
+	RequestMapping `Path:"/bench/expr"`
 }
 
 func (this *benchStrictExpr) Handle(_ fiber.Req, res fiber.Res) error {
@@ -482,7 +488,7 @@ func (this *benchStrictExpr) Handle(_ fiber.Req, res fiber.Res) error {
 
 type benchStrictExprVoid struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_void"`
+	RequestMapping `Path:"/bench/expr_void"`
 }
 
 func (this *benchStrictExprVoid) Handle(_ fiber.Req, res fiber.Res) {
@@ -491,7 +497,7 @@ func (this *benchStrictExprVoid) Handle(_ fiber.Req, res fiber.Res) {
 
 type benchStrictExprNt struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt"`
+	RequestMapping `Path:"/bench/expr_nt"`
 }
 
 func (this *benchStrictExprNt) Handle(_ fiber.Req, res fiber.Res, _ func() error) error {
@@ -500,7 +506,7 @@ func (this *benchStrictExprNt) Handle(_ fiber.Req, res fiber.Res, _ func() error
 
 type benchStrictExprNtVoid struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_void"`
+	RequestMapping `Path:"/bench/expr_nt_void"`
 }
 
 func (this *benchStrictExprNtVoid) Handle(_ fiber.Req, res fiber.Res, _ func() error) {
@@ -509,7 +515,7 @@ func (this *benchStrictExprNtVoid) Handle(_ fiber.Req, res fiber.Res, _ func() e
 
 type benchStrictExprNtNo struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_no"`
+	RequestMapping `Path:"/bench/expr_nt_no"`
 }
 
 func (this *benchStrictExprNtNo) Handle(_ fiber.Req, res fiber.Res, _ func()) error {
@@ -518,7 +524,7 @@ func (this *benchStrictExprNtNo) Handle(_ fiber.Req, res fiber.Res, _ func()) er
 
 type benchStrictExprNtNoVoid struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_no_void"`
+	RequestMapping `Path:"/bench/expr_nt_no_void"`
 }
 
 func (this *benchStrictExprNtNoVoid) Handle(_ fiber.Req, res fiber.Res, _ func()) {
@@ -527,7 +533,7 @@ func (this *benchStrictExprNtNoVoid) Handle(_ fiber.Req, res fiber.Res, _ func()
 
 type benchStrictExprNtErr struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_err"`
+	RequestMapping `Path:"/bench/expr_nt_err"`
 }
 
 func (this *benchStrictExprNtErr) Handle(_ fiber.Req, res fiber.Res, _ func(error) error) error {
@@ -536,7 +542,7 @@ func (this *benchStrictExprNtErr) Handle(_ fiber.Req, res fiber.Res, _ func(erro
 
 type benchStrictExprNtErrVoid struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_err_void"`
+	RequestMapping `Path:"/bench/expr_nt_err_void"`
 }
 
 func (this *benchStrictExprNtErrVoid) Handle(_ fiber.Req, res fiber.Res, _ func(error) error) {
@@ -545,7 +551,7 @@ func (this *benchStrictExprNtErrVoid) Handle(_ fiber.Req, res fiber.Res, _ func(
 
 type benchStrictExprNtErrNo struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_err_no"`
+	RequestMapping `Path:"/bench/expr_nt_err_no"`
 }
 
 func (this *benchStrictExprNtErrNo) Handle(_ fiber.Req, res fiber.Res, _ func(error)) error {
@@ -554,7 +560,7 @@ func (this *benchStrictExprNtErrNo) Handle(_ fiber.Req, res fiber.Res, _ func(er
 
 type benchStrictExprNtErrNoVoid struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/expr_nt_err_no_void"`
+	RequestMapping `Path:"/bench/expr_nt_err_no_void"`
 }
 
 func (this *benchStrictExprNtErrNoVoid) Handle(_ fiber.Req, res fiber.Res, _ func(error)) {
@@ -563,7 +569,7 @@ func (this *benchStrictExprNtErrNoVoid) Handle(_ fiber.Req, res fiber.Res, _ fun
 
 type benchStrictHttpHandlerFunc struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/http_handler_func"`
+	RequestMapping `Path:"/bench/http_handler_func"`
 }
 
 func (this *benchStrictHttpHandlerFunc) Handle() http.HandlerFunc {
@@ -575,7 +581,7 @@ func (this *benchStrictHttpHandlerFunc) Handle() http.HandlerFunc {
 
 type benchStrictHttpHandler struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/http_handler"`
+	RequestMapping `Path:"/bench/http_handler"`
 }
 
 func (this *benchStrictHttpHandler) Handle() http.Handler {
@@ -584,7 +590,7 @@ func (this *benchStrictHttpHandler) Handle() http.Handler {
 
 type benchStrictHttpFunc struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/http_func"`
+	RequestMapping `Path:"/bench/http_func"`
 }
 
 func (this *benchStrictHttpFunc) Handle(w http.ResponseWriter, _ *http.Request) {
@@ -593,7 +599,7 @@ func (this *benchStrictHttpFunc) Handle(w http.ResponseWriter, _ *http.Request) 
 
 type benchStrictFasthttp struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/fasthttp"`
+	RequestMapping `Path:"/bench/fasthttp"`
 }
 
 func (this *benchStrictFasthttp) Handle(ctx *fasthttp.RequestCtx) {
@@ -602,7 +608,7 @@ func (this *benchStrictFasthttp) Handle(ctx *fasthttp.RequestCtx) {
 
 type benchStrictFasthttpErr struct {
 	Controller
-	RequestMapping `Path:"/bench/strict/fasthttp_err"`
+	RequestMapping `Path:"/bench/fasthttp_err"`
 }
 
 func (this *benchStrictFasthttpErr) Handle(ctx *fasthttp.RequestCtx) error {
@@ -611,60 +617,61 @@ func (this *benchStrictFasthttpErr) Handle(ctx *fasthttp.RequestCtx) error {
 }
 
 func registerPlainFiberBenchRoutes(app *fiber.App, mode benchPayloadMode) {
-	app.Get("/plain/canonical", func(ctx fiber.Ctx) error {
+	group := app.Group("/bench")
+	group.Get("/canonical", func(ctx fiber.Ctx) error {
 		return benchWriteCtx(ctx, mode)
 	})
-	app.Get("/plain/canonical_void", func(ctx fiber.Ctx) {
+	group.Get("/canonical_void", func(ctx fiber.Ctx) {
 		benchWriteCtxVoid(ctx, mode)
 	})
-	app.Get("/plain/expr", func(_ fiber.Req, res fiber.Res) error {
+	group.Get("/expr", func(_ fiber.Req, res fiber.Res) error {
 		return benchWriteRes(res, mode)
 	})
-	app.Get("/plain/expr_void", func(_ fiber.Req, res fiber.Res) {
+	group.Get("/expr_void", func(_ fiber.Req, res fiber.Res) {
 		benchWriteResVoid(res, mode)
 	})
-	app.Get("/plain/expr_nt", func(_ fiber.Req, res fiber.Res, _ func() error) error {
+	group.Get("/expr_nt", func(_ fiber.Req, res fiber.Res, _ func() error) error {
 		return benchWriteRes(res, mode)
 	})
-	app.Get("/plain/expr_nt_void", func(_ fiber.Req, res fiber.Res, _ func() error) {
+	group.Get("/expr_nt_void", func(_ fiber.Req, res fiber.Res, _ func() error) {
 		benchWriteResVoid(res, mode)
 	})
-	app.Get("/plain/expr_nt_no", func(_ fiber.Req, res fiber.Res, _ func()) error {
+	group.Get("/expr_nt_no", func(_ fiber.Req, res fiber.Res, _ func()) error {
 		return benchWriteRes(res, mode)
 	})
-	app.Get("/plain/expr_nt_no_void", func(_ fiber.Req, res fiber.Res, _ func()) {
+	group.Get("/expr_nt_no_void", func(_ fiber.Req, res fiber.Res, _ func()) {
 		benchWriteResVoid(res, mode)
 	})
-	app.Get("/plain/expr_nt_err", func(_ fiber.Req, res fiber.Res, _ func(error) error) error {
+	group.Get("/expr_nt_err", func(_ fiber.Req, res fiber.Res, _ func(error) error) error {
 		return benchWriteRes(res, mode)
 	})
-	app.Get("/plain/expr_nt_err_void", func(_ fiber.Req, res fiber.Res, _ func(error) error) {
+	group.Get("/expr_nt_err_void", func(_ fiber.Req, res fiber.Res, _ func(error) error) {
 		benchWriteResVoid(res, mode)
 	})
-	app.Get("/plain/expr_nt_err_no", func(_ fiber.Req, res fiber.Res, _ func(error)) error {
+	group.Get("/expr_nt_err_no", func(_ fiber.Req, res fiber.Res, _ func(error)) error {
 		return benchWriteRes(res, mode)
 	})
-	app.Get("/plain/expr_nt_err_no_void", func(_ fiber.Req, res fiber.Res, _ func(error)) {
+	group.Get("/expr_nt_err_no_void", func(_ fiber.Req, res fiber.Res, _ func(error)) {
 		benchWriteResVoid(res, mode)
 	})
-	app.Get("/plain/http_handler_func", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	group.Get("/http_handler_func", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		benchWriteHTTP(w, mode)
 	}))
-	app.Get("/plain/http_handler", http.Handler(benchConcreteHTTPHandler{mode: mode}))
-	app.Get("/plain/http_func", func(w http.ResponseWriter, _ *http.Request) {
+	group.Get("/http_handler", http.Handler(benchConcreteHTTPHandler{mode: mode}))
+	group.Get("/http_func", func(w http.ResponseWriter, _ *http.Request) {
 		benchWriteHTTP(w, mode)
 	})
-	app.Get("/plain/fasthttp", fasthttp.RequestHandler(func(ctx *fasthttp.RequestCtx) {
+	group.Get("/fasthttp", fasthttp.RequestHandler(func(ctx *fasthttp.RequestCtx) {
 		benchWriteFastHTTP(ctx, mode)
 	}))
-	app.Get("/plain/fasthttp_err", func(ctx *fasthttp.RequestCtx) error {
+	group.Get("/fasthttp_err", func(ctx *fasthttp.RequestCtx) error {
 		benchWriteFastHTTP(ctx, mode)
 		return nil
 	})
+	group.Get("/fasthttp_handler", func(_ fiber.Ctx) error { return nil })
 }
 
-func registerRaysBenchControllers() {
-	AddBeamFor(&benchAnnotatedController{})
+func registerRaysStrictBenchControllers() {
 	AddBeamFor(&benchStrictCanonical{})
 	AddBeamFor(&benchStrictCanonicalVoid{})
 	AddBeamFor(&benchStrictExpr{})
@@ -684,6 +691,23 @@ func registerRaysBenchControllers() {
 	AddBeamFor(&benchStrictFasthttpErr{})
 }
 
+func buildRaysBenchApp(register func(), extraPaths ...string) *fiber.App {
+	GetContainer().Reset()
+	register()
+	GetContainer().EnableScanning()
+	Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+	appProvider := GetBeamScopedInstance[FiberAppProvider]()
+	app, err := appProvider.Provide(reflect.TypeFor[*benchAnnotatedController]())
+	Expect(err).NotTo(HaveOccurred())
+	Expect(app).NotTo(BeNil())
+
+	for _, p := range extraPaths {
+		app.Get(p, func(_ fiber.Ctx) error { return nil })
+	}
+	return app
+}
+
 type benchRouteCase struct {
 	handler fasthttp.RequestHandler
 	name    string
@@ -697,20 +721,25 @@ func runBenchExperiment(experimentName string, mode benchPayloadMode) {
 	}
 
 	currentBenchMode = mode
-	registerRaysBenchControllers()
-	GetContainer().EnableScanning()
-	Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
 
-	appProvider := GetBeamScopedInstance[FiberAppProvider]()
-	raysApp, err := appProvider.Provide(reflect.TypeFor[*benchAnnotatedController]())
-	Expect(err).NotTo(HaveOccurred())
-	Expect(raysApp).NotTo(BeNil())
+	// Each implementation runs in its own Fiber App with identical /bench/<method>
+	// paths, route count (18), and Fiber config to hold route lookup constant.
+	factoryApp := buildRaysBenchApp(func() { AddBeamFor(&benchFactoryController{}) })
+	strictApp := buildRaysBenchApp(registerRaysStrictBenchControllers, "/bench/fasthttp_handler")
+	annotatedApp := buildRaysBenchApp(
+		func() { AddBeamFor(&benchAnnotatedController{}) },
+		"/bench/http_handler_func",
+		"/bench/http_handler",
+		"/bench/fasthttp_handler",
+	)
 
-	plainApp := fiber.New()
+	plainApp := fiber.New(factoryApp.Config())
 	registerPlainFiberBenchRoutes(plainApp, mode)
 
-	raysHandler := raysApp.Handler()
 	plainHandler := plainApp.Handler()
+	factoryHandler := factoryApp.Handler()
+	strictHandler := strictApp.Handler()
+	annotatedHandler := annotatedApp.Handler()
 
 	methodNames := []string{
 		"canonical",
@@ -734,21 +763,22 @@ func runBenchExperiment(experimentName string, mode benchPayloadMode) {
 
 	cases := make([]benchRouteCase, 0, len(methodNames)*4)
 	for _, m := range methodNames {
+		p := "/bench/" + m
 		cases = append(cases,
-			benchRouteCase{name: "fiber/" + m, path: "/plain/" + m, handler: plainHandler},
-			benchRouteCase{name: "rays-factory/" + m, path: "/bench/factory/" + m, handler: raysHandler},
-			benchRouteCase{name: "rays-strict/" + m, path: "/bench/strict/" + m, handler: raysHandler},
+			benchRouteCase{name: "fiber/" + m, path: p, handler: plainHandler},
+			benchRouteCase{name: "rays-factory/" + m, path: p, handler: factoryHandler},
+			benchRouteCase{name: "rays-strict/" + m, path: p, handler: strictHandler},
 		)
 		if m != "http_handler_func" && m != "http_handler" {
 			cases = append(cases,
-				benchRouteCase{name: "rays-annotated/" + m, path: "/bench/annotated/" + m, handler: raysHandler},
+				benchRouteCase{name: "rays-annotated/" + m, path: p, handler: annotatedHandler},
 			)
 		}
 	}
 	cases = append(cases, benchRouteCase{
 		name:    "rays-factory/fasthttp_handler",
-		path:    "/bench/factory/fasthttp_handler",
-		handler: raysHandler,
+		path:    "/bench/fasthttp_handler",
+		handler: factoryHandler,
 	})
 
 	exp := gmeasure.NewExperiment(experimentName)

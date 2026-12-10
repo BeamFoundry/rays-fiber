@@ -104,7 +104,11 @@ func (this *ControllerMethod) callFactory(defaults []reflect.Value, instance any
 	in = append(in, reflect.ValueOf(instance))
 	in = append(in, defaults...)
 	out := this.method.Func.Call(in)
-	return out[0].Interface()
+	res := out[0].Interface()
+	if isNilValue(res) {
+		return nil
+	}
+	return res
 }
 
 func (this *ControllerMethod) Handler(defaults []reflect.Value, instance any) any {
@@ -130,7 +134,10 @@ func (this *ControllerMethod) Handler(defaults []reflect.Value, instance any) an
 		methods.FASTHTTP_ERR_FACTORY:
 		return this.callFactory(defaults, instance)
 	case methods.FASTHTTP_FACTORY:
-		fn, _ := this.callFactory(defaults, instance).(func(*fasthttp.RequestCtx))
+		fn, ok := this.callFactory(defaults, instance).(func(*fasthttp.RequestCtx))
+		if !ok {
+			return nil
+		}
 		return fasthttp.RequestHandler(fn)
 	}
 

@@ -178,6 +178,10 @@ func (this *TestMethod) SkipSliceFactory(_ []string) f.Handler {
 
 func (this *TestMethod) SkipBoom(_ struct{}, _ *fasthttp.RequestCtx) error { return errBoom }
 
+func (this *TestMethod) SkipNilCanonicalFactory(_ struct{}) f.Handler { return nil }
+
+func (this *TestMethod) SkipNilFasthttpFactory(_ struct{}) func(*fasthttp.RequestCtx) { return nil }
+
 var _ = Describe("ControllerMethod", func() {
 	GetLogger().SetLogLevel(LevelDebug)
 	t := reflect.TypeFor[*TestMethod]()
@@ -202,7 +206,7 @@ var _ = Describe("ControllerMethod", func() {
 			Expect(m.Handler(defaults, ctrl)).NotTo(BeNil())
 		}
 	})
-	It("can propagate errors from annotated methods", func() {
+	It("can propagate errors from annotated methods and return nil for nil factories", func() {
 		s, ok := t.MethodByName("SkipBoom")
 		Expect(ok).To(BeTrue())
 		m, found := ControllerMethod{}.FromMethod(&s)
@@ -210,6 +214,18 @@ var _ = Describe("ControllerMethod", func() {
 		h, ok := m.Handler([]reflect.Value{reflect.ValueOf(struct{}{})}, ctrl).(func(*fasthttp.RequestCtx) error)
 		Expect(ok).To(BeTrue())
 		Expect(h(&fasthttp.RequestCtx{})).To(MatchError(errBoom))
+
+		nilCanonical, ok := t.MethodByName("SkipNilCanonicalFactory")
+		Expect(ok).To(BeTrue())
+		m, found = ControllerMethod{}.FromMethod(&nilCanonical)
+		Expect(found).To(BeTrue())
+		Expect(m.Handler([]reflect.Value{reflect.ValueOf(struct{}{})}, ctrl)).To(BeNil())
+
+		nilFasthttp, ok := t.MethodByName("SkipNilFasthttpFactory")
+		Expect(ok).To(BeTrue())
+		m, found = ControllerMethod{}.FromMethod(&nilFasthttp)
+		Expect(found).To(BeTrue())
+		Expect(m.Handler([]reflect.Value{reflect.ValueOf(struct{}{})}, ctrl)).To(BeNil())
 	})
 	It("can report error on bad methods and ignores strict middleware hooks", func() {
 		s, ok := t.MethodByName("SkipErr")
