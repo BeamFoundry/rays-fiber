@@ -367,6 +367,15 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 						h(ctx)
 						return nil
 					})
+				case func(fiber.Req, fiber.Res, func() error):
+					routeHandlers[i] = wrapErrHandler(func(ctx fiber.Ctx) error {
+						var nextErr error
+						h(ctx.Req(), ctx.Res(), func() error {
+							nextErr = ctx.Next()
+							return nextErr
+						})
+						return nextErr
+					})
 				}
 			}
 		}

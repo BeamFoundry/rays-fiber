@@ -541,6 +541,69 @@ func (this *TestVoidDownstreamPanicController) Panic(
 	panic("void-downstream-panic")
 }
 
+type TestExpressNextVoidController struct {
+	TestVoidOuterMiddleware
+	FiberController
+	RequestMapping `Path:"/express-next"`
+}
+
+func (this *TestExpressNextVoidController) ErrorHandler() fiber.ErrorHandler {
+	return func(ctx fiber.Ctx, err error) error {
+		ctx.Set("X-Error-Source", "express-ctrl")
+		return ctx.Status(fiber.StatusUnprocessableEntity).SendString("expressCtrl:" + err.Error())
+	}
+}
+
+func (this *TestExpressNextVoidController) PassThrough(
+	_ struct {
+		RequestMapping `Path:"/*" Method:"GET"`
+	},
+	_ fiber.Req, res fiber.Res, next func() error,
+) {
+	defer func() {
+		if r := recover(); r != nil {
+			//nolint:errcheck // Testing express void handler recovery
+			res.SendString("express-recovered")
+		}
+	}()
+	//nolint:errcheck // Testing express void handler next propagation
+	_ = next()
+}
+
+var _ FiberErrorHandler = &TestExpressNextVoidController{}
+
+type TestExpressNextDownstreamController struct {
+	FiberController
+	RequestMapping `Path:"/express-next"`
+}
+
+func (this *TestExpressNextDownstreamController) Ok(
+	_ struct {
+		RequestMapping `Path:"/ok" Method:"GET"`
+	},
+	ctx fiber.Ctx,
+) error {
+	return ctx.SendString("express-downstream-ok")
+}
+
+func (this *TestExpressNextDownstreamController) Fail(
+	_ struct {
+		RequestMapping `Path:"/fail" Method:"GET"`
+	},
+	_ fiber.Ctx,
+) error {
+	return errors.New("express-downstream-boom")
+}
+
+func (this *TestExpressNextDownstreamController) Panic(
+	_ struct {
+		RequestMapping `Path:"/panic" Method:"GET"`
+	},
+	_ fiber.Ctx,
+) error {
+	panic("express-downstream-panic")
+}
+
 var _ = Describe("FiberErrorHandler", func() {
 	doGet := func(app *fiber.App, path string) (*http.Response, string) {
 		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
@@ -911,5 +974,44 @@ var _ = Describe("FiberErrorHandler", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("void-ctrl"))
 		Expect(body).To(Equal("voidCtrl:void-outer-boom"))
+	})
+
+	It("wraps func(fiber.Req, fiber.Res, func() error) endpoints preserving Fiber next error behavior", func() {
+		AddBeamFor(&TestGlobalErrorFiberConfig{})
+		AddBeamFor(&TestPostNextLoggerPathFilter{})
+		AddBeamFor(&TestExpressNextVoidController{})
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+		registerController(&TestExpressNextDownstreamController{})
+
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		app, err := appProvider.Provide(reflect.TypeFor[*TestExpressNextVoidController]())
+		Expect(err).NotTo(HaveOccurred())
+
+		// Express void endpoint passes to succeeding downstream route -> 200 OK
+		resp, body := doGet(app, "/express-next/ok")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+		Expect(resp.Header.Get("X-Error-Source")).To(BeEmpty())
+		Expect(body).To(Equal("express-downstream-ok"))
+
+		// Express void endpoint succeeds, upstream post-Next logger fails -> server fallback
+		resp, body = doGet(app, "/express-next/ok?loggerFail=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+		Expect(body).To(Equal("global:logger-write-failed"))
+
+		// Express void endpoint calls next() and downstream returns error -> preserves Fiber nextErr and server fallback
+		resp, body = doGet(app, "/express-next/fail")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+		Expect(body).To(Equal("global:express-downstream-boom"))
+
+		// Express void endpoint recovers downstream panic -> wrapErrHandler clears downstreamPanicked
+		// so a subsequent outer middleware error selects this controller's ErrorHandler
+		resp, body = doGet(app, "/express-next/panic?outerFail=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("express-ctrl"))
+		Expect(body).To(Equal("expressCtrl:void-outer-boom"))
 	})
 })
