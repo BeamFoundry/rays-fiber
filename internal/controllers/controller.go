@@ -358,6 +358,7 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		if enterErrHandler != nil {
 			finalHandlers = append(finalHandlers, enterErrHandler)
 			for i, rh := range routeHandlers {
+				//nolint:revive // not required
 				switch h := rh.(type) {
 				case fiber.Handler:
 					routeHandlers[i] = wrapErrHandler(h)
@@ -366,7 +367,6 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 						h(ctx)
 						return nil
 					})
-				default:
 				}
 			}
 		}
