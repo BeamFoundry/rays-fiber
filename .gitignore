@@ -15,6 +15,7 @@ coverage.*
 !coverage.go
 *.coverprofile
 profile.cov
+bench-report.json
 .cache
 .gocache
 
