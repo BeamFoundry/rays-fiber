@@ -153,6 +153,8 @@ func (this *MyCustomFiberConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
 
 ```
 
+> **💡 Per-Controller Error Handlers:** `cfg.ErrorHandler` defined via `FiberConfig` acts as the server-wide fallback error handler (with `fiber.DefaultErrorHandler` as the final default). Individual controllers can override it for their own routes by implementing the [`FiberErrorHandler`](/docs/3-controllers/#per-controller-error-handling-fibererrorhandler) interface.
+
 ### Server TLS Configuration (`ServerTLSProvider` & `ServerTLSCustomizer`)
 
 If your `FiberListenConfig` component also implements `certs.ServerTLSProvider` (from `github.com/BeamFoundry/rays-web-security/pkg/certs`), Rays Fiber will automatically call its `ProvideServerTLS()` method to configure `TLSConfig` on the listener (`fiber.ListenConfig.TLSConfig`).

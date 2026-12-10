@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -606,7 +607,8 @@ func (this *TestInvalidController) Hello(
 var _ = Describe("Controller", func() {
 	hello := func(path, header, filter string) {
 		appProvider := GetBeamScopedInstance[FiberAppProvider]()
-		app := appProvider.Default()
+		app, provideErr := appProvider.Provide(reflect.TypeFor[*TestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
 		Expect(app).NotTo(BeNil())
 
 		GetLogger().Debug("Testing", "path", path, "header", header, "filter", filter)
@@ -679,8 +681,21 @@ var _ = Describe("Controller", func() {
 		Expect(server.Listener("primary")).NotTo(BeNil())
 
 		provider := GetBeamScopedInstance[FiberAppProvider]()
-		Expect(provider.Provide("primary")).NotTo(BeNil())
-		Expect(provider.Provide("default")).To(BeNil())
+		app, provideErr := provider.Provide(reflect.TypeFor[*TestController]())
+		Expect(provideErr).NotTo(HaveOccurred())
+		Expect(app).NotTo(BeNil())
+
+		defaultApp, provideErr := provider.Provide(nil)
+		Expect(provideErr).NotTo(HaveOccurred())
+		Expect(defaultApp).To(Equal(app))
+
+		noServerApp, provideErr := provider.Provide(reflect.TypeFor[*TestNoMappingController]())
+		Expect(provideErr).NotTo(HaveOccurred())
+		Expect(noServerApp).To(Equal(app))
+
+		invalidApp, provideErr := provider.Provide(reflect.TypeFor[*TestInvalidController]())
+		Expect(provideErr).To(HaveOccurred())
+		Expect(invalidApp).To(BeNil())
 	})
 
 	It("can configure listener TLS from ServerTLSProvider and ServerTLSCustomizer", func() {
