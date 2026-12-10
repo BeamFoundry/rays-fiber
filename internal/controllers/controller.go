@@ -358,8 +358,15 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		if enterErrHandler != nil {
 			finalHandlers = append(finalHandlers, enterErrHandler)
 			for i, rh := range routeHandlers {
-				if h, ok := rh.(fiber.Handler); ok {
+				switch h := rh.(type) {
+				case fiber.Handler:
 					routeHandlers[i] = wrapErrHandler(h)
+				case func(fiber.Ctx):
+					routeHandlers[i] = wrapErrHandler(func(ctx fiber.Ctx) error {
+						h(ctx)
+						return nil
+					})
+				default:
 				}
 			}
 		}

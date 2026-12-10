@@ -472,6 +472,75 @@ func (this *TestApiFallbackController) Fail(
 	return errors.New("api-fallback-boom")
 }
 
+type TestVoidOuterMiddleware struct{}
+
+func (this *TestVoidOuterMiddleware) Handler() fiber.Handler {
+	return func(ctx fiber.Ctx) error {
+		if err := ctx.Next(); err != nil {
+			return err
+		}
+		if ctx.Query("outerFail") == "1" {
+			return errors.New("void-outer-boom")
+		}
+		return nil
+	}
+}
+
+type TestVoidErrorHandlerController struct {
+	TestVoidOuterMiddleware
+	FiberController
+	RequestMapping `Path:"/void-err"`
+}
+
+func (this *TestVoidErrorHandlerController) ErrorHandler() fiber.ErrorHandler {
+	return func(ctx fiber.Ctx, err error) error {
+		ctx.Set("X-Error-Source", "void-ctrl")
+		return ctx.Status(fiber.StatusUnprocessableEntity).SendString("voidCtrl:" + err.Error())
+	}
+}
+
+func (this *TestVoidErrorHandlerController) Ok(
+	_ struct {
+		RequestMapping `Path:"/ok" Method:"GET"`
+	},
+	ctx fiber.Ctx,
+) {
+	//nolint:errcheck // Testing void handler
+	ctx.SendString("void-ok")
+}
+
+func (this *TestVoidErrorHandlerController) RecoverDownstream(
+	_ struct {
+		RequestMapping `Path:"/recover" Method:"GET"`
+	},
+	ctx fiber.Ctx,
+) {
+	defer func() {
+		if r := recover(); r != nil {
+			//nolint:errcheck // Testing void handler recovery
+			ctx.SendString("void-recovered")
+		}
+	}()
+	//nolint:errcheck // Testing void handler calling Next
+	_ = ctx.Next()
+}
+
+var _ FiberErrorHandler = &TestVoidErrorHandlerController{}
+
+type TestVoidDownstreamPanicController struct {
+	FiberController
+	RequestMapping `Path:"/void-err"`
+}
+
+func (this *TestVoidDownstreamPanicController) Panic(
+	_ struct {
+		RequestMapping `Path:"/recover" Method:"GET"`
+	},
+	_ fiber.Ctx,
+) error {
+	panic("void-downstream-panic")
+}
+
 var _ = Describe("FiberErrorHandler", func() {
 	doGet := func(app *fiber.App, path string) (*http.Response, string) {
 		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
@@ -809,5 +878,38 @@ var _ = Describe("FiberErrorHandler", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusBadGateway))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("api-global"))
 		Expect(body).To(Equal("api-global:api-fallback-boom"))
+	})
+
+	It("wraps func(fiber.Ctx) void endpoints with error-handler scope tracking", func() {
+		AddBeamFor(&TestGlobalErrorFiberConfig{})
+		AddBeamFor(&TestPostNextLoggerPathFilter{})
+		AddBeamFor(&TestVoidErrorHandlerController{})
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).NotTo(HaveOccurred())
+
+		registerController(&TestVoidDownstreamPanicController{})
+
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		app, err := appProvider.Provide(reflect.TypeFor[*TestVoidErrorHandlerController]())
+		Expect(err).NotTo(HaveOccurred())
+
+		// Normal void endpoint succeeds with nil return
+		resp, body := doGet(app, "/void-err/ok")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+		Expect(resp.Header.Get("X-Error-Source")).To(BeEmpty())
+		Expect(body).To(Equal("void-ok"))
+
+		// Void endpoint succeeds, upstream post-Next logger fails -> server fallback
+		resp, body = doGet(app, "/void-err/ok?loggerFail=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusTeapot))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("global"))
+		Expect(body).To(Equal("global:logger-write-failed"))
+
+		// Void endpoint recovers downstream panic -> wrapErrHandler clears downstreamPanicked
+		// so a subsequent outer middleware error selects this controller's ErrorHandler
+		resp, body = doGet(app, "/void-err/recover?outerFail=1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("void-ctrl"))
+		Expect(body).To(Equal("voidCtrl:void-outer-boom"))
 	})
 })
