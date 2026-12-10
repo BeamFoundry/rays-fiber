@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
@@ -27,6 +28,29 @@ type ifaceDetailTestError struct {
 
 func (e ifaceDetailTestError) Error() string {
 	return "iface-detail"
+}
+
+type customIsUncomparableError struct {
+	tags []string
+}
+
+func (e customIsUncomparableError) Error() string {
+	return "custom-is-uncomparable"
+}
+
+func (e customIsUncomparableError) Is(target error) bool {
+	other, ok := target.(customIsUncomparableError)
+	return ok && slices.Equal(e.tags, other.tags)
+}
+
+type nilUnwrapTestError struct{}
+
+func (nilUnwrapTestError) Error() string {
+	return "nil-unwrap"
+}
+
+func (nilUnwrapTestError) Unwrap() error {
+	return nil
 }
 
 var _ = Describe("scopeErrorHandler internal edge cases", func() {
@@ -378,6 +402,12 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 			switch ctx.Query("action") {
 			case "replace":
 				return errors.New("ctrl-a-replacement")
+			case "replace-equal-uncomp":
+				return uncomparableTestError{tags: []string{"b"}}
+			case "replace-equal-iface":
+				return ifaceDetailTestError{detail: []string{"b"}}
+			case "wrap":
+				return fmt.Errorf("A-wrap: %w", err)
 			case "swallow":
 				return nil
 			default:
@@ -391,6 +421,8 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 				return uncomparableTestError{tags: []string{"b"}}
 			case "iface-uncomparable":
 				return ifaceDetailTestError{detail: []string{"b"}}
+			case "custom-is-uncomp":
+				return customIsUncomparableError{tags: []string{"b"}}
 			default:
 				return errors.New("ctrl-b-err")
 			}
@@ -425,6 +457,36 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusConflict))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-b"))
 		Expect(string(body)).To(Equal("ctrlB:iface-detail"))
+
+		// Replacing an uncomparable downstream error with a separately allocated equal value -> selects controller A
+		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=uncomparable&action=replace-equal-uncomp", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
+		Expect(string(body)).To(Equal("ctrlA:uncomparable"))
+
+		// Replacing an interface-field uncomparable error with a separately allocated equal value -> selects controller A
+		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=iface-uncomparable&action=replace-equal-iface", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusUnprocessableEntity))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-a"))
+		Expect(string(body)).To(Equal("ctrlA:iface-detail"))
+
+		// Wrapping an uncomparable error with custom Is -> preserves controller B via custom Is traversal
+		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=custom-is-uncomp&action=wrap", http.NoBody)
+		resp, err = app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, readErr = io.ReadAll(resp.Body)
+		Expect(readErr).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusConflict))
+		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-b"))
+		Expect(string(body)).To(Equal("ctrlB:A-wrap: custom-is-uncomparable"))
 
 		// Replacing an uncomparable downstream error -> selects controller A without panicking in errors.Is
 		req = httptest.NewRequest(http.MethodGet, "/logger-scope/fail?errKind=iface-uncomparable&action=replace", http.NoBody)
@@ -681,15 +743,26 @@ var _ = Describe("scopeErrorHandler internal edge cases", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusBadGateway))
 		Expect(resp.Header.Get("X-Error-Source")).To(Equal("controller-c"))
 
-		// Uncomparable errors do not panic in sameError or matchesError.
-		u1 := uncomparableTestError{tags: []string{"a"}}
-		u2 := uncomparableTestError{tags: []string{"b"}}
-		i1 := ifaceDetailTestError{detail: []string{"a"}}
+		// Uncomparable errors preserve provenance, do not panic, and support custom Is & Unwrap chains.
+		var u1 error = uncomparableTestError{tags: []string{"a"}}
+		var u1Fresh error = uncomparableTestError{tags: []string{"a"}}
+		var i1 error = ifaceDetailTestError{detail: []string{"a"}}
+		var i1Fresh error = ifaceDetailTestError{detail: []string{"a"}}
+		var c1 error = customIsUncomparableError{tags: []string{"a"}}
+		var c1Equal error = customIsUncomparableError{tags: []string{"a"}}
+		var c2 error = customIsUncomparableError{tags: []string{"b"}}
+
 		Expect(sameError(u1, u1)).To(BeTrue())
-		Expect(sameError(u1, u2)).To(BeFalse())
+		Expect(sameError(u1, u1Fresh)).To(BeFalse())
 		Expect(sameError(i1, i1)).To(BeTrue())
-		Expect(matchesError(u1, u1)).To(BeFalse())
-		Expect(matchesError(i1, i1)).To(BeFalse())
+		Expect(sameError(i1, i1Fresh)).To(BeFalse())
+		Expect(matchesError(u1, u1)).To(BeTrue())
+		Expect(matchesError(u1, u1Fresh)).To(BeFalse())
+		Expect(matchesError(i1, i1Fresh)).To(BeFalse())
+		Expect(matchesError(fmt.Errorf("wrap: %w", c1), c1Equal)).To(BeTrue())
+		Expect(matchesError(errors.Join(errors.New("other"), c1), c1Equal)).To(BeTrue())
+		Expect(matchesError(errors.Join(errors.New("other"), c2), c1Equal)).To(BeFalse())
+		Expect(matchesError(nilUnwrapTestError{}, c1)).To(BeFalse())
 	})
 
 	It("attributes recovered RestartRouting panics returning a new error to A while preserving B on unhandled panics", func() {

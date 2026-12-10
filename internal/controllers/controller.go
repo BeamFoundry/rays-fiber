@@ -1,12 +1,12 @@
 package controllers
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
 	"slices"
 	"sync/atomic"
+	"unsafe"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
@@ -53,18 +53,37 @@ type errorHandlerScope struct {
 func sameError(a, b error) bool {
 	va := reflect.ValueOf(a)
 	if va.Comparable() {
-		//nolint:err113,errorlint // Intentional exact identity check before errors.Is cause fallback
+		//nolint:err113,errorlint // Intentional exact identity check before cause-matching fallback
 		return a == b
 	}
-	//nolint:govet // Intentional DeepEqual fallback for non-comparable error values
-	return reflect.TypeOf(a) == reflect.TypeOf(b) && reflect.DeepEqual(a, b)
+	//nolint:gosec // Read-only interface header identity check for non-comparable errors
+	return *(*[2]uintptr)(unsafe.Pointer(&a)) == *(*[2]uintptr)(unsafe.Pointer(&b))
 }
 
 func matchesError(err, target error) bool {
-	if !reflect.ValueOf(target).Comparable() {
-		return false
+	for err != nil {
+		if sameError(err, target) {
+			return true
+		}
+		if x, ok := err.(interface{ Is(error) bool }); ok && x.Is(target) {
+			return true
+		}
+		//nolint:errorlint // Manual error chain traversal for uncomparable targets
+		switch x := err.(type) {
+		case interface{ Unwrap() error }:
+			err = x.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, u := range x.Unwrap() {
+				if matchesError(u, target) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
 	}
-	return errors.Is(err, target)
+	return false
 }
 
 func (s *errorHandlerScope) recordDownstreamErr(err error, handler fiber.ErrorHandler) {

@@ -616,59 +616,76 @@ func (this *benchStrictFasthttpErr) Handle(ctx *fasthttp.RequestCtx) error {
 	return nil
 }
 
-func registerPlainFiberBenchRoutes(app *fiber.App, mode benchPayloadMode) {
+func benchBindTxContextHandler(txMgr TransactionManager) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		prev := txMgr.GetContext()
+		txMgr.SetContext(c.Context())
+		defer txMgr.SetContext(prev)
+		return c.Next()
+	}
+}
+
+func registerPlainFiberBenchRoutes(app *fiber.App, mode benchPayloadMode, txHandler fiber.Handler) {
 	group := app.Group("/bench")
-	group.Get("/canonical", func(ctx fiber.Ctx) error {
+	addRoute := func(path string, handler any) {
+		if txHandler != nil {
+			group.Get(path, txHandler, handler)
+			return
+		}
+		group.Get(path, handler)
+	}
+
+	addRoute("/canonical", func(ctx fiber.Ctx) error {
 		return benchWriteCtx(ctx, mode)
 	})
-	group.Get("/canonical_void", func(ctx fiber.Ctx) {
+	addRoute("/canonical_void", func(ctx fiber.Ctx) {
 		benchWriteCtxVoid(ctx, mode)
 	})
-	group.Get("/expr", func(_ fiber.Req, res fiber.Res) error {
+	addRoute("/expr", func(_ fiber.Req, res fiber.Res) error {
 		return benchWriteRes(res, mode)
 	})
-	group.Get("/expr_void", func(_ fiber.Req, res fiber.Res) {
+	addRoute("/expr_void", func(_ fiber.Req, res fiber.Res) {
 		benchWriteResVoid(res, mode)
 	})
-	group.Get("/expr_nt", func(_ fiber.Req, res fiber.Res, _ func() error) error {
+	addRoute("/expr_nt", func(_ fiber.Req, res fiber.Res, _ func() error) error {
 		return benchWriteRes(res, mode)
 	})
-	group.Get("/expr_nt_void", func(_ fiber.Req, res fiber.Res, _ func() error) {
+	addRoute("/expr_nt_void", func(_ fiber.Req, res fiber.Res, _ func() error) {
 		benchWriteResVoid(res, mode)
 	})
-	group.Get("/expr_nt_no", func(_ fiber.Req, res fiber.Res, _ func()) error {
+	addRoute("/expr_nt_no", func(_ fiber.Req, res fiber.Res, _ func()) error {
 		return benchWriteRes(res, mode)
 	})
-	group.Get("/expr_nt_no_void", func(_ fiber.Req, res fiber.Res, _ func()) {
+	addRoute("/expr_nt_no_void", func(_ fiber.Req, res fiber.Res, _ func()) {
 		benchWriteResVoid(res, mode)
 	})
-	group.Get("/expr_nt_err", func(_ fiber.Req, res fiber.Res, _ func(error) error) error {
+	addRoute("/expr_nt_err", func(_ fiber.Req, res fiber.Res, _ func(error) error) error {
 		return benchWriteRes(res, mode)
 	})
-	group.Get("/expr_nt_err_void", func(_ fiber.Req, res fiber.Res, _ func(error) error) {
+	addRoute("/expr_nt_err_void", func(_ fiber.Req, res fiber.Res, _ func(error) error) {
 		benchWriteResVoid(res, mode)
 	})
-	group.Get("/expr_nt_err_no", func(_ fiber.Req, res fiber.Res, _ func(error)) error {
+	addRoute("/expr_nt_err_no", func(_ fiber.Req, res fiber.Res, _ func(error)) error {
 		return benchWriteRes(res, mode)
 	})
-	group.Get("/expr_nt_err_no_void", func(_ fiber.Req, res fiber.Res, _ func(error)) {
+	addRoute("/expr_nt_err_no_void", func(_ fiber.Req, res fiber.Res, _ func(error)) {
 		benchWriteResVoid(res, mode)
 	})
-	group.Get("/http_handler_func", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	addRoute("/http_handler_func", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		benchWriteHTTP(w, mode)
 	}))
-	group.Get("/http_handler", http.Handler(benchConcreteHTTPHandler{mode: mode}))
-	group.Get("/http_func", func(w http.ResponseWriter, _ *http.Request) {
+	addRoute("/http_handler", http.Handler(benchConcreteHTTPHandler{mode: mode}))
+	addRoute("/http_func", func(w http.ResponseWriter, _ *http.Request) {
 		benchWriteHTTP(w, mode)
 	})
-	group.Get("/fasthttp", fasthttp.RequestHandler(func(ctx *fasthttp.RequestCtx) {
+	addRoute("/fasthttp", fasthttp.RequestHandler(func(ctx *fasthttp.RequestCtx) {
 		benchWriteFastHTTP(ctx, mode)
 	}))
-	group.Get("/fasthttp_err", func(ctx *fasthttp.RequestCtx) error {
+	addRoute("/fasthttp_err", func(ctx *fasthttp.RequestCtx) error {
 		benchWriteFastHTTP(ctx, mode)
 		return nil
 	})
-	group.Get("/fasthttp_handler", func(_ fiber.Ctx) error { return nil })
+	addRoute("/fasthttp_handler", func(_ fiber.Ctx) error { return nil })
 }
 
 func registerRaysStrictBenchControllers() {
@@ -723,7 +740,8 @@ func runBenchExperiment(experimentName string, mode benchPayloadMode) {
 	currentBenchMode = mode
 
 	// Each implementation runs in its own Fiber App with identical /bench/<method>
-	// paths, route count (18), and Fiber config to hold route lookup constant.
+	// paths, route count (18), Fiber config, and transaction-context binding to
+	// isolate controller method-dispatch overhead.
 	factoryApp := buildRaysBenchApp(func() { AddBeamFor(&benchFactoryController{}) })
 	strictApp := buildRaysBenchApp(registerRaysStrictBenchControllers, "/bench/fasthttp_handler")
 	annotatedApp := buildRaysBenchApp(
@@ -733,8 +751,13 @@ func runBenchExperiment(experimentName string, mode benchPayloadMode) {
 		"/bench/fasthttp_handler",
 	)
 
+	var txHandler fiber.Handler
+	if len(GetContainer().FindBeams(reflect.TypeFor[TransactionManager]())) > 0 {
+		txHandler = benchBindTxContextHandler(GetBeamScopedInstance[TransactionManager]())
+	}
+
 	plainApp := fiber.New(factoryApp.Config())
-	registerPlainFiberBenchRoutes(plainApp, mode)
+	registerPlainFiberBenchRoutes(plainApp, mode, txHandler)
 
 	plainHandler := plainApp.Handler()
 	factoryHandler := factoryApp.Handler()
