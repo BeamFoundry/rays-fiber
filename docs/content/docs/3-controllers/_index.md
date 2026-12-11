@@ -24,9 +24,13 @@ By embedding `RequestMapping` in your controller struct and applying a `Path` ta
 > **💡 Optional Group Paths:** The struct-level `RequestMapping` (or its `Path` tag) is entirely optional. If you omit it, the controller behaves as if it were mounted to the root path (`Path:"/"`) to ease single URL definition. In this case, every endpoint method *must* provide its own explicit `Path` tag.
 
 ### 2. Endpoint Routing (Method Level)
-To map a specific controller method to an HTTP endpoint, the method's **first argument** must be an anonymous struct containing the `RequestMapping` marker. You apply `Method` and `Path` tags to this marker.
+To map a specific controller method to an HTTP endpoint, the method's **first argument** must be an anonymous struct containing the `RequestMapping` marker. You apply `Method` and `Path` tags to this marker (defaulting to `Method:"GET"` when omitted).
 
-The **second argument** must then be the standard `*fiber.Ctx` pointer.
+From there, you can write the method in either of two styles:
+- **Annotated Direct Methods** — accept the handler parameters directly after the anonymous struct (for example, `ctx fiber.Ctx`).
+- **Annotated Factory Methods** — take only the anonymous struct and return the handler function (for example, `fiber.Handler`), eliminating request-time reflection entirely.
+
+Rays Fiber supports all Fiber v3 handler types (canonical `fiber.Ctx`, Express-style `fiber.Req`/`fiber.Res`, `net/http`, and `fasthttp`). See [Controller Methods](./3-controller-methods/) for the complete list of supported signatures and [Benchmarks & Overhead](./4-benchmarks/) for the dispatch performance report.
 
 ## Complete Example
 
@@ -57,7 +61,7 @@ func (this *UserController) GetUser(
         RequestMapping `Method:"GET" Path:"/:id"`
     },
     // 5. The Fiber context
-    ctx *fiber.Ctx,
+    ctx fiber.Ctx,
 ) error {
 
     id := ctx.Params("id")
@@ -75,7 +79,7 @@ func (this *UserController) CreateUser(
     _ struct {
         RequestMapping `Method:"POST" Path:"/"`
     },
-    ctx *fiber.Ctx,
+    ctx fiber.Ctx,
 ) error {
 
     // Custom business logic...

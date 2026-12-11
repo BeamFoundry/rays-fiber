@@ -30,7 +30,7 @@ const (
 	benchPlainText    = "Hello, World!"
 	benchExpectedJSON = `{"message":"hello","status":200}`
 	benchWarmupOps    = 50
-	benchSamples      = 40
+	benchSamples      = 1000
 	benchOpsPerSample = 250
 )
 
