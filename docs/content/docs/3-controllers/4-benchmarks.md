@@ -9,28 +9,28 @@ A common question when using declarative, reflection-discovered controllers is h
 
 Rays Fiber is designed so that **route discovery and wiring happen once at startup**, leaving minimal or zero overhead on the hot request path:
 
-- **Annotated Factory Methods (`rays-factory`):** Invoked **once at startup** during controller registration. The returned Go function or handler is registered directly with Fiber, so request dispatch involves **zero reflection** and performs identically to plain Fiber (**`1.00x`–`1.02x`**).
+- **Annotated Factory Methods (`rays-factory`):** Invoked **once at startup** during controller registration. The returned Go function or handler is registered directly with Fiber, so request dispatch involves **zero reflection** and tracks plain Fiber closely across the suite (**`1.00x`** geometric mean on JSON and **`1.02x`** across Fiber/`fasthttp` methods on plain string, though individual plain-string microbenchmark rows show variance up to **`1.41x`** on `expr_nt_err_no` and **`1.37x`** on `http_func`).
 - **Annotated Direct Methods (`rays-annotated`):** Because Go methods with a leading anonymous annotation struct parameter cannot be passed directly to Fiber as a `fiber.Handler`, Rays Fiber invokes them through a tightly optimized `reflect.Value.Call` wrapper:
   - `Method.Func`, the controller receiver `reflect.Value`, and the injected anonymous struct value are hoisted once at registration.
   - Per-request argument slices use stack-allocated fixed-size arrays (`[3]reflect.Value`, `[4]reflect.Value`, `[5]reflect.Value`).
   - Interface arguments (`fiber.Ctx`, `fiber.Req`, `fiber.Res`, `http.ResponseWriter`) preserve their exact interface `reflect.Type` via `reflect.ValueOf(&arg).Elem()`, avoiding per-request interface-implementation scans.
   - Nil error returns short-circuit before interface boxing.
 
-The result is a small, constant **~150–230 ns (~0.15–0.23 µs)** dispatch cost per request for annotated direct methods, and **~0 ns** for annotated factory methods.
+Dispatch overhead for annotated direct methods is **signature- and workload-specific** — it depends on argument count, return type, and handler adaptor (for example, ~107–291 ns on plain string and ~124–236 ns on simple JSON across Fiber/`fasthttp` signatures, and larger in absolute terms on `http_func` due to `net/http` adaptation). For annotated factory methods, request-time reflection is eliminated, yielding near-parity with plain Fiber on average (with per-method plain-string medians ranging up to `1.41x` for `expr_nt_err_no`, and JSON medians within `0.97x`–`1.04x`).
 
-## Putting the Overhead in Perspective
+## Putting the Overhead in Perspective (Canonical `fiber.Ctx` Example)
 
-Because the reflection dispatch cost is a fixed constant (~180 ns for canonical `fiber.Ctx`), its relative impact depends entirely on how much work the handler does:
+Using the **canonical `fiber.Ctx` handler** as a reference — where annotated direct dispatch adds approximately **180 ns** (+181 ns on plain string, +171 ns on simple JSON) while the factory variant matches plain Fiber (+0 ns plain string, +2 ns JSON) — the relative impact depends on how much work the handler does:
 
-| Workload | Baseline Latency | Annotated Direct Overhead (+~180 ns) | Annotated Factory Overhead (~0 ns) |
+| Workload (`canonical`) | Baseline Latency | Annotated Direct Overhead (~180 ns) | Annotated Factory Overhead |
 | :--- | ---: | ---: | ---: |
-| Static `"Hello, World!"` string | ~110 ns | ~2.6x (+181 ns) | **1.00x** (+0 ns) |
+| Static `"Hello, World!"` string | ~110 ns | ~2.65x (+181 ns) | **1.00x** (+0 ns) |
 | Minimal JSON (`{"message":"hello","status":200}`) | ~320 ns | ~1.53x (+171 ns) | **1.01x** (+2 ns) |
-| Typical API endpoint (1 ms DB / service work) | 1,000,000 ns | **~0.02%** (+180 ns) | **0.00%** |
+| Typical API endpoint (1 ms DB / service work) | 1,000,000 ns | **~0.02%** (+180 ns) | **~0.00%** |
 
-In practice:
-- For typical HTTP APIs doing JSON decoding, authentication, database queries, or downstream calls, **annotated direct methods** add negligible overhead (<0.02% at 1 ms).
-- For ultra-low-latency, microsecond-scale endpoints (health checks, in-memory caches, high-QPS proxies), switching a controller method to an **annotated factory method** removes even that ~180 ns cost while keeping full declarative `RequestMapping`, middleware, and filter support.
+Other signatures have different absolute dispatch costs (see the full tables below), but the same trade-off applies in practice:
+- For typical HTTP APIs doing JSON decoding, authentication, database queries, or downstream calls, **annotated direct methods** add negligible overhead compared to millisecond-scale I/O.
+- For ultra-low-latency, microsecond-scale endpoints (health checks, in-memory caches, high-QPS proxies), switching a controller method to an **annotated factory method** avoids request-time reflection while keeping full declarative `RequestMapping`, middleware, and filter support.
 
 ## Benchmark Methodology
 

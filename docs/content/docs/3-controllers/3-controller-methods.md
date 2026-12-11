@@ -38,7 +38,7 @@ If the controller itself does not define a struct-level `RequestMapping` `Path`,
 | :--- | :--- | :--- |
 | **Syntax** | `func (c *Ctrl) Get(_ struct{ RequestMapping ... }, ctx fiber.Ctx) error` | `func (c *Ctrl) Get(_ struct{ RequestMapping ... }) fiber.Handler` |
 | **Startup** | Method & receiver reflection values are hoisted once at registration | Factory method is invoked **once** at registration to obtain the handler |
-| **Request-time dispatch** | Optimized `reflect.Value.Call` (~150–230 ns overhead per request) | Native Go call — **zero reflection** (`1.00x` vs. plain Fiber) |
+| **Request-time dispatch** | Optimized `reflect.Value.Call` (~180 ns for canonical `fiber.Ctx`; varies by signature and workload) | Native Go call — **zero reflection** (`1.00x`–`1.02x` geomean vs. plain Fiber) |
 | **When to use** | Default choice for clean, concise endpoint code | Ultra-low-latency hot paths, reusable handler builders, or `http.Handler` / `http.HandlerFunc` / `fasthttp.RequestHandler` returns |
 
 ### Factory Method Rules & Notes
@@ -120,7 +120,7 @@ Fiber v3 supports Express-style handlers taking `(fiber.Req, fiber.Res)` with op
 // Express-style direct handler
 func (this *UserController) GetProfile(
     _ struct {
-        RequestMapping `Method:"GET" Path:"/profile"`
+        RequestMapping `Method:"GET" Path:"/profile/:id"`
     },
     req fiber.Req,
     res fiber.Res,
@@ -212,7 +212,7 @@ func (this *RawController) FastEcho(
 
 ## Choosing the Right Style
 
-- Start with **annotated direct methods** (typically `(_ struct{...}, ctx fiber.Ctx) error`) — they are concise, idiomatic, and add only ~150–230 ns of dispatch overhead per request.
+- Start with **annotated direct methods** (typically `(_ struct{...}, ctx fiber.Ctx) error`) — they are concise, idiomatic, and add ~180 ns of dispatch overhead for canonical handlers (exact overhead varies by signature and workload).
 - Switch to **annotated factory methods** on ultra-high-throughput, sub-microsecond endpoints (or whenever wrapping an existing `http.Handler`, `http.HandlerFunc`, or `fasthttp.RequestHandler`) to match plain Fiber's dispatch speed with zero reflection.
 
 See [Benchmarks & Overhead](../4-benchmarks/) for the full 1,000-sample benchmark report comparing plain Fiber, annotated factory methods, and annotated direct methods.
