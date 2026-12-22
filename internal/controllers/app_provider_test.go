@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -75,6 +77,48 @@ type TestMappedApiPathFilter struct {
 	FiberPathFilter
 	FiberServer    `Name:"api"`
 	RequestMapping `Path:"/health"`
+}
+
+type TestLegacyServerPathFilter struct {
+	TestSimplePingMiddleware
+	FiberPathFilter
+	Server `Name:"api"`
+}
+
+type TestLegacyServerFiberConfig struct {
+	Component
+	Server `Name:"api"`
+}
+
+var _ FiberConfig = &TestLegacyServerFiberConfig{}
+
+func (this *TestLegacyServerFiberConfig) FiberConfig(_ *fiber.Config) {}
+
+type TestLegacyServerFiberListenConfig struct {
+	Component
+	Server `Name:"api"`
+}
+
+var _ FiberListenConfig = &TestLegacyServerFiberListenConfig{}
+
+func (this *TestLegacyServerFiberListenConfig) FiberListenConfig(_ *fiber.ListenConfig) {}
+
+type TestLegacyServerController struct {
+	Controller
+	Server `Name:"api"`
+}
+
+type TestShutdownListenConfig struct {
+	Component
+	FiberServer `Name:"api"`
+	timeout     time.Duration
+}
+
+var _ FiberListenConfig = &TestShutdownListenConfig{}
+
+func (this *TestShutdownListenConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
+	cfg.DisableStartupMessage = true
+	cfg.ShutdownTimeout = this.timeout
 }
 
 type TestErrorSecurityFilterChain struct {
@@ -252,6 +296,109 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		Expect(err).To(HaveOccurred())
 		Expect(err.Name()).To(Equal("TestForgeError"))
 		Expect(app).To(BeNil())
+	})
+
+	It("rejects legacy bare Server annotations on FiberPathFilter", func() {
+		AddBeamFor(&TestLegacyServerPathFilter{})
+		GetContainer().EnableScanning()
+		err := GetContainer().Initialize()
+		Expect(err).To(HaveOccurred())
+		Expect(err.Name()).To(Equal("LegacyServerAttribute"))
+	})
+
+	It("rejects legacy bare Server annotations on FiberConfig", func() {
+		AddBeamFor(&TestLegacyServerFiberConfig{})
+		GetContainer().EnableScanning()
+		err := GetContainer().Initialize()
+		Expect(err).To(HaveOccurred())
+		Expect(err.Name()).To(Equal("LegacyServerAttribute"))
+	})
+
+	It("rejects legacy bare Server annotations on FiberListenConfig", func() {
+		AddBeamFor(&TestLegacyServerFiberListenConfig{})
+		GetContainer().EnableScanning()
+		err := GetContainer().Initialize()
+		Expect(err).To(HaveOccurred())
+		Expect(err.Name()).To(Equal("LegacyServerAttribute"))
+	})
+
+	It("rejects legacy bare Server annotations on FiberController via Provide", func() {
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).To(Succeed())
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		app, provideErr := appProvider.Provide(reflect.TypeFor[*TestLegacyServerController]())
+		Expect(provideErr).To(HaveOccurred())
+		Expect(provideErr.Name()).To(Equal("LegacyServerAttribute"))
+		Expect(app).To(BeNil())
+	})
+
+	It("falls back to defaultShutdownTimeout when Shutdown is called before Run with zero timeout", func() {
+		//nolint:errcheck // Not tested
+		GetContainer().LoadConfigAt(map[string]any{}, "rays.fiber.servers.api")
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).To(Succeed())
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		_, err := appProvider.Provide(reflect.TypeFor[*TestApiController]())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(appProvider.Shutdown()).To(Succeed())
+	})
+
+	It("calls unbounded app.Shutdown when shutdownTimeout is negative", func() {
+		//nolint:errcheck // Not tested
+		GetContainer().LoadConfigAt(map[string]any{
+			"listener": map[string]any{"shutdownTimeout": "-1s"},
+		}, "rays.fiber.servers.api")
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).To(Succeed())
+		appProvider := GetBeamScopedInstance[FiberAppProvider]()
+		_, err := appProvider.Provide(reflect.TypeFor[*TestApiController]())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(appProvider.Shutdown()).To(Succeed())
+	})
+
+	It("honors positive shutdownTimeout from FiberListenConfig recorded in Run", func() {
+		//nolint:errcheck // Not tested
+		GetContainer().LoadConfigAt(map[string]any{
+			"address": "127.0.0.1:0",
+		}, "rays.fiber.servers.api")
+		AddBeamFor(&TestShutdownListenConfig{timeout: 50 * time.Millisecond})
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).To(Succeed())
+		rawProvider := GetBeamScopedInstance[*DefaultFiberAppProvider]()
+		apiApp, err := rawProvider.Provide(reflect.TypeFor[*TestApiController]())
+		Expect(err).NotTo(HaveOccurred())
+		started := make(chan struct{})
+		release := make(chan struct{})
+		defer close(release)
+		apiApp.Get("/slow", func(ctx fiber.Ctx) error {
+			close(started)
+			<-release
+			return ctx.SendString("done")
+		})
+		listenAddr := make(chan string, 1)
+		apiApp.Hooks().OnListen(func(data fiber.ListenData) error {
+			listenAddr <- "http://" + data.Host + ":" + data.Port + "/slow"
+			return nil
+		})
+		var wg sync.WaitGroup
+		rawProvider.Run(&wg)
+		var url string
+		Eventually(listenAddr).Should(Receive(&url))
+		go func() {
+			defer GinkgoRecover()
+			req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
+			Expect(reqErr).NotTo(HaveOccurred())
+			resp, doErr := http.DefaultClient.Do(req)
+			if resp != nil {
+				Expect(resp.Body.Close()).To(Succeed())
+			}
+			_ = doErr
+		}()
+		Eventually(started).Should(BeClosed())
+		start := time.Now()
+		Expect(rawProvider.Shutdown()).To(Succeed())
+		Expect(time.Since(start)).To(BeNumerically("<", 500*time.Millisecond))
+		wg.Wait()
 	})
 })
 

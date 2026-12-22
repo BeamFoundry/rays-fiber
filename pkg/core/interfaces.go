@@ -133,8 +133,9 @@ type FiberAppProvider interface {
 	//
 	// The parameter must be the [reflect.Type] of a [FiberController] marked struct pointer
 	// (for example, reflect.TypeFor[*MyController]()). If the controller type embeds a [FiberServer]
-	// (or [core.Server]) annotation, Provide() resolves the [fiber.App] configured for that server name;
-	// otherwise it returns the default "primary" [fiber.App]. If the annotated server name is not configured,
+	// annotation, Provide() resolves the [fiber.App] configured for that server name;
+	// otherwise it returns the default "primary" [fiber.App]. Bare [core.Server] annotations are
+	// rejected with LegacyServerAttribute. If the annotated server name is not configured,
 	// Provide() returns a nil app and an InvalidServerName [Error].
 	Provide(controllerType reflect.Type) (*fiber.App, Error)
 

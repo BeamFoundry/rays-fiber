@@ -1,10 +1,12 @@
 package controllers
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
+	. "github.com/BeamFoundry/rays/pkg/lang"
 	. "github.com/BeamFoundry/rays/pkg/util"
 	. "github.com/BeamFoundry/rays/pkg/web"
 
@@ -15,6 +17,19 @@ import (
 const FiberServerPrefix = "rays.fiber"
 
 const defaultServerName = "primary"
+
+func validateNoLegacyServerAnnotation(t reflect.Type, kind string) Error {
+	if t == nil {
+		return nil
+	}
+	if DefaultTypeCache.HasAnnotation[Server](t) {
+		return NewError(
+			"LegacyServerAttribute",
+			fmt.Sprintf("%s %s uses deprecated Server annotation; use FiberServer instead", kind, t),
+		)
+	}
+	return nil
+}
 
 // HasRequestMappingPath reports whether pathFilter embeds a [RequestMapping] with a non-empty Path tag.
 func HasRequestMappingPath(pathFilter FiberPathFilter) bool {

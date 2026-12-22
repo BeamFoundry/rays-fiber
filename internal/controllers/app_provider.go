@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -21,6 +22,8 @@ import (
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
 )
 
+const defaultShutdownTimeout = 10 * time.Second
+
 type DefaultFiberAppProvider struct {
 	Application
 	appsConfig          *FiberAppServerConfig        `@:"Inject"`
@@ -29,6 +32,7 @@ type DefaultFiberAppProvider struct {
 	fiberHttpSecurity   map[string][]*HttpSecurity   `@:"Inject{GroupBy=FiberServer}"`
 	apps                map[string]*fiber.App
 	globalTxBound       map[string]bool
+	shutdownTimeouts    map[string]time.Duration
 	securityMiddlewares Foundry[*FiberSecurityAppHandler] `@:"Inject"`
 	securityFilterChain Optional[SecurityFilterChain]     `@:"Inject"`
 	txManager           Optional[TransactionManager]      `@:"Inject"`
@@ -50,7 +54,7 @@ func (this *DefaultFiberAppProvider) HasApp(name string) bool {
 func (this *DefaultFiberAppProvider) hasGlobalTxBinding(controllerType reflect.Type) bool {
 	server := defaultServerName
 	if controllerType != nil {
-		if vals, err := DefaultTypeCache.ParseForInterface[Server](controllerType); err == nil {
+		if vals, err := DefaultTypeCache.ParseForInterface[FiberServer](controllerType); err == nil {
 			if name := vals.GetOrDefault("Name", ""); name != "" {
 				server = name
 			}
@@ -86,9 +90,12 @@ func (this *DefaultFiberAppProvider) provide(name string) (*fiber.App, Error) {
 
 // Provide implements [core.FiberAppProvider].
 func (this *DefaultFiberAppProvider) Provide(controllerType reflect.Type) (*fiber.App, Error) {
+	if err := validateNoLegacyServerAnnotation(controllerType, "FiberController"); err != nil {
+		return nil, err
+	}
 	server := defaultServerName
 	if controllerType != nil {
-		vals, err := DefaultTypeCache.ParseForInterface[Server](controllerType)
+		vals, err := DefaultTypeCache.ParseForInterface[FiberServer](controllerType)
 		if err != nil {
 			return nil, err
 		}
@@ -212,16 +219,20 @@ func (this *DefaultFiberAppProvider) getInstanceHandlers(instance reflect.Value)
 	return handlers
 }
 
-func (this *DefaultFiberAppProvider) snapshotApps() map[string]*fiber.App {
+func (this *DefaultFiberAppProvider) snapshotShutdownState() (apps map[string]*fiber.App, timeouts map[string]time.Duration) {
 	this.lock.Lock()
 	defer this.lock.Unlock()
-	return maps.Clone(this.apps)
+	return maps.Clone(this.apps), maps.Clone(this.shutdownTimeouts)
 }
 
 func (this *DefaultFiberAppProvider) Run(wg *sync.WaitGroup) {
-	for name, app := range this.snapshotApps() {
+	apps, _ := this.snapshotShutdownState()
+	for name, app := range apps {
 		address := this.appsConfig.Address(name)
 		listener := this.appsConfig.Listener(name)
+		this.lock.Lock()
+		this.shutdownTimeouts[name] = listener.ShutdownTimeout
+		this.lock.Unlock()
 		wg.Go(func() {
 			err := Try(func() {
 				RaiseNilErr(app.Listen(address, listener))
@@ -232,9 +243,21 @@ func (this *DefaultFiberAppProvider) Run(wg *sync.WaitGroup) {
 }
 
 func (this *DefaultFiberAppProvider) Shutdown() Error {
-	for _, app := range this.snapshotApps() {
+	apps, timeouts := this.snapshotShutdownState()
+	for name, app := range apps {
+		timeout, ok := timeouts[name]
+		if !ok {
+			timeout = this.appsConfig.ShutdownTimeout(name)
+		}
 		err := Try(func() {
-			RaiseNilErr(app.Shutdown())
+			switch {
+			case timeout < 0:
+				RaiseNilErr(app.Shutdown())
+			case timeout == 0:
+				RaiseNilErr(app.ShutdownWithTimeout(defaultShutdownTimeout))
+			default:
+				RaiseNilErr(app.ShutdownWithTimeout(timeout))
+			}
 		})
 		err.LogError()
 	}
@@ -244,6 +267,12 @@ func (this *DefaultFiberAppProvider) Shutdown() Error {
 func (this *DefaultFiberAppProvider) PostConstruct() Error {
 	this.apps = map[string]*fiber.App{}
 	this.globalTxBound = map[string]bool{}
+	this.shutdownTimeouts = map[string]time.Duration{}
+	for _, pathFilter := range this.filters[defaultServerName] {
+		if err := validateNoLegacyServerAnnotation(reflect.TypeOf(pathFilter), "FiberPathFilter"); err != nil {
+			return err
+		}
+	}
 	for name := range this.appsConfig.config.servers {
 		if HasMappedPathFilter(this.filters[name]) || len(this.fiberHttpSecurity[name]) > 0 {
 			if _, err := this.provide(name); err != nil {
