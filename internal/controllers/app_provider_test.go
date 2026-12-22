@@ -433,7 +433,7 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		wg.Wait()
 	})
 
-	It("contains shutdown-hook panics per app so remaining servers still shut down", func() {
+	It("contains shutdown-hook panics per app and still stops both the panicking app and its peer", func() {
 		//nolint:errcheck // Not tested
 		GetContainer().LoadConfigAt(map[string]any{
 			"address": "127.0.0.1:0",
@@ -454,34 +454,83 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		}]())
 		Expect(err).NotTo(HaveOccurred())
 
-		var mu sync.Mutex
-		hooksCalled := 0
-		listenAddr := make(chan string, 2)
-		for _, app := range []*fiber.App{apiApp, adminApp} {
-			app.Hooks().OnListen(func(data fiber.ListenData) error {
-				listenAddr <- data.Host + ":" + data.Port
-				return nil
-			})
-			app.Hooks().OnPreShutdown(func() error {
-				mu.Lock()
-				hooksCalled++
-				mu.Unlock()
-				panic("boom")
-			})
-		}
+		release := make(chan struct{})
+		defer close(release)
+		slowStarted := make(chan struct{}, 1)
+		apiApp.Get("/slow", func(ctx fiber.Ctx) error {
+			slowStarted <- struct{}{}
+			<-release
+			return ctx.SendString("done")
+		})
+
+		apiHookCalled := 0
+		adminHookCalled := 0
+		apiAddrCh := make(chan string, 1)
+		adminAddrCh := make(chan string, 1)
+		apiApp.Get("/ok", func(ctx fiber.Ctx) error { return ctx.SendString("ok") })
+		adminApp.Get("/ok", func(ctx fiber.Ctx) error { return ctx.SendString("ok") })
+		apiApp.Hooks().OnListen(func(data fiber.ListenData) error {
+			apiAddrCh <- "http://" + data.Host + ":" + data.Port
+			return nil
+		})
+		adminApp.Hooks().OnListen(func(data fiber.ListenData) error {
+			adminAddrCh <- "http://" + data.Host + ":" + data.Port
+			return nil
+		})
+		apiApp.Hooks().OnPreShutdown(func() error {
+			apiHookCalled++
+			panic("boom")
+		})
+		adminApp.Hooks().OnPreShutdown(func() error {
+			adminHookCalled++
+			return nil
+		})
 
 		var wg sync.WaitGroup
 		rawProvider.Run(&wg)
-		for range 2 {
-			Eventually(listenAddr).Should(Receive())
-		}
 
+		var apiBase, adminBase string
+		Eventually(apiAddrCh).Should(Receive(&apiBase))
+		Eventually(adminAddrCh).Should(Receive(&adminBase))
+
+		checkOK := func(base string) bool {
+			req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/ok", http.NoBody)
+			if reqErr != nil {
+				return false
+			}
+			req.Close = true
+			resp, doErr := http.DefaultClient.Do(req)
+			if doErr != nil {
+				return false
+			}
+			Expect(resp.Body.Close()).To(Succeed())
+			return resp.StatusCode == http.StatusOK
+		}
+		Eventually(func() bool { return checkOK(apiBase) }).Should(BeTrue())
+		Eventually(func() bool { return checkOK(adminBase) }).Should(BeTrue())
+
+		// Hold an in-flight request on the panicking app so fallback drain also hits the deadline.
+		go func() {
+			defer GinkgoRecover()
+			req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, apiBase+"/slow", http.NoBody)
+			Expect(reqErr).NotTo(HaveOccurred())
+			resp, doErr := http.DefaultClient.Do(req)
+			if resp != nil {
+				Expect(resp.Body.Close()).To(Succeed())
+			}
+			_ = doErr
+		}()
+		Eventually(slowStarted).Should(Receive())
+
+		start := time.Now()
 		shutdownErr := rawProvider.Shutdown()
 		Expect(shutdownErr).To(HaveOccurred())
 		Expect(shutdownErr.Name()).To(Equal("PanicError"))
-		Expect(hooksCalled).To(Equal(2))
-		Expect(apiApp.Server().Shutdown()).To(Succeed())
-		Expect(adminApp.Server().Shutdown()).To(Succeed())
+		Expect(time.Since(start)).To(BeNumerically("<", 500*time.Millisecond))
+		Expect(apiHookCalled).To(Equal(1))
+		Expect(adminHookCalled).To(Equal(1))
+		Expect(checkOK(apiBase)).To(BeFalse())
+		Expect(checkOK(adminBase)).To(BeFalse())
 		wg.Wait()
 	})
 })
