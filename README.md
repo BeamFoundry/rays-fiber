@@ -177,10 +177,10 @@ Selected median results (`go1.27.2`, Intel Core i9-13900HX, single-core `req/s` 
 
 | Workload (`canonical`) | `fiber` (no-sec) | `rays-factory` | `rays-annotated` | `rays (basic-auth noop)` | `fiber` / `rays` (bcrypt cost 4) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **Plain String** (`"Hello, World!"`) | 110ns (9.09M/s) | 116ns (8.62M/s) | 278ns (3.60M/s) | 985ns (1.02M/s) / 816ns (1.23M/s)* | 634.04µs / 629.40µs (1.6k/s) |
-| **Simple JSON** (`{"message":"hello","status":200}`) | 304ns (3.29M/s) | 307ns (3.26M/s) | 475ns (2.11M/s) | 1.24µs (807.1k/s) / 1.11µs (901.7k/s)* | 629.57µs / 629.73µs (1.6k/s) |
+| **Plain String** (`"Hello, World!"`) | 111ns (9.01M/s) | 114ns (8.77M/s) | 280ns (3.57M/s) | 1.04µs (959.7k/s) / 782ns (1.28M/s)* | 631.33µs / 632.02µs (1.6k/s) |
+| **Simple JSON** (`{"message":"hello","status":200}`) | 300ns (3.33M/s) | 306ns (3.27M/s) | 479ns (2.09M/s) | 1.23µs (812.3k/s) / 1.04µs (956.9k/s)* | 630.94µs / 631.68µs (1.6k/s) |
 
-\* Direct / factory variants respectively. Stateless BasicAuth (`NoOpPasswordEncoder`) adds **~704–783 ns/req** on top of `rays-no-security` (**~787–869 ns/req** vs. plain Fiber).
+\* Direct / factory variants respectively. Across these cases, stateless BasicAuth (`NoOpPasswordEncoder`) adds **~668–762 ns/req** on top of `rays-no-security` (avg **+715 ns** plain string / **+745 ns** JSON) and **~668–931 ns/req** vs. each variant's plain Fiber baseline (avg **+799 ns** plain string / **+830 ns** JSON).
 
 See the full [Controller Methods](https://rays.bfdy.dev/rays-fiber/docs/3-controllers/3-controller-methods/) and [Benchmarks & Overhead](https://rays.bfdy.dev/rays-fiber/docs/3-controllers/4-benchmarks/) documentation for every signature and the complete benchmark tables.
 
@@ -259,7 +259,7 @@ Rays Fiber is designed to deeply integrate with the **Rays Web Security** framew
 
 ### Binding `HttpSecurity` to Servers
 
-By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server.
+By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server when `rays-fiber` is the only registered security engine. When the application registers more than one security engine, add an untagged `FiberServer` argument to the primary policy so it binds explicitly to `rays.fiber.primary`; without it, container initialization fails with `AmbiguousSecurityServer`.
 
 To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `FiberServer` struct tag:
 
@@ -475,7 +475,7 @@ func (this *MyCustomFiberConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
 
 Internally, the `fiber.App` instance is managed as a `BeamRunner` component.
 
-This means that you never need to manually call `app.Listen()` or handle operating system signals to gracefully shut down the web server. When you execute `ctx.Run()` in your `main.go`, the Rays IoC container automatically spins up all configured listeners, and upon receiving an interrupt signal, safely tears them down adhering to the `shutdownTimeout` configuration.
+This means that you never need to manually call `app.Listen()` or handle operating system signals to gracefully shut down the web server. When you execute `ctx.Run()` in your `main.go`, the Rays IoC container starts every *active* configured listener — that is, any configured server that has at least one active controller, a path-mapped `FiberPathFilter` (with a `RequestMapping` path), or a `FiberServer`-annotated `HttpSecurity` bean (configured servers with none of these, such as those with only global unmapped filters and an unannotated primary policy, are omitted) — and upon receiving an interrupt signal, safely tears them down adhering to the `shutdownTimeout` configuration. At startup, each activated server logs `"AppProvider adding a new app"` at debug level and prints Fiber's startup banner unless `DisableStartupMessage` is set.
 
 
 ## Declarative Middlewares

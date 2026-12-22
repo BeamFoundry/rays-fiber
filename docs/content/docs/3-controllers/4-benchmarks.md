@@ -15,7 +15,7 @@ Rays Fiber is designed so that **route discovery and wiring happen once at start
   - Per-request argument slices use stack-allocated fixed-size arrays (`[3]reflect.Value`, `[4]reflect.Value`, `[5]reflect.Value`).
   - Interface arguments (`fiber.Ctx`, `fiber.Req`, `fiber.Res`, `http.ResponseWriter`) preserve their exact interface `reflect.Type` via `reflect.ValueOf(&arg).Elem()`, avoiding per-request interface-implementation scans.
   - Nil error returns short-circuit before interface boxing.
-- **Security Filter Chain (`rays-web-security`):** With stateless BasicAuth and `NoOpPasswordEncoder`, the full security filter chain adds **~700–800 ns/req** on top of `rays-no-security` (**~790–870 ns/req** total vs. plain Fiber) — still delivering **~1.0M–1.2M req/s** single-core on plain text and **~800k–900k req/s** on simple JSON. With BCrypt (cost 4) enabled on both sides, `rays-basic-auth` matches plain Fiber's `basicauth` middleware at **`1.00x`** (~1.6k req/s).
+- **Security Filter Chain (`rays-web-security`):** With stateless BasicAuth and `NoOpPasswordEncoder`, the full security filter chain adds **~668–762 ns/req** on top of `rays-no-security` (avg **+715 ns** plain string / **+745 ns** JSON) and **~668–931 ns/req** total vs. each variant's plain Fiber baseline (avg **+799 ns** plain string / **+830 ns** JSON) — still delivering **~960k–1.28M req/s** single-core on plain text and **~812k–957k req/s** on simple JSON. With BCrypt (cost 4) enabled on both sides, `rays-basic-auth` matches plain Fiber's `basicauth` middleware at **`1.00x`** (~1.6k req/s).
 
 > **About `req/s`:** Throughput values shown in parentheses (`M/s`, `k/s`, `/s`) are **single-core theoretical throughput** derived directly from the median per-request latency (`1 / latency`), measured in-process via `fasthttp.RequestCtx` without network socket overhead.
 
@@ -25,9 +25,9 @@ Using the **canonical `fiber.Ctx` handler** as a reference:
 
 | Workload (`canonical`) | Baseline (`fiber`) | Annotated Direct (`rays-annotated`) | Annotated Factory (`rays-factory`) | Stateless BasicAuth (`rays-basic-auth-noop`) |
 | :--- | ---: | ---: | ---: | ---: |
-| Static `"Hello, World!"` string | 110ns (9.09M/s) | 278ns (3.60M/s) | **116ns (8.62M/s)** | 985ns (1.02M/s) / 816ns (1.23M/s)* |
-| Minimal JSON (`{"message":"hello","status":200}`) | 304ns (3.29M/s) | 475ns (2.11M/s) | **307ns (3.26M/s)** | 1.24µs (807.1k/s) / 1.11µs (901.7k/s)* |
-| Typical API endpoint (1 ms DB / service work) | 1.00ms (1.0k/s) | **~1.00ms (+0.02%)** | **~1.00ms (~0.00%)** | **~1.00ms (+0.09%)** |
+| Static `"Hello, World!"` string | 111ns (9.01M/s) | 280ns (3.57M/s) | **114ns (8.77M/s)** | 1.04µs (959.7k/s) / 782ns (1.28M/s)* |
+| Minimal JSON (`{"message":"hello","status":200}`) | 300ns (3.33M/s) | 479ns (2.09M/s) | **306ns (3.27M/s)** | 1.23µs (812.3k/s) / 1.04µs (956.9k/s)* |
+| Typical API endpoint (1 ms DB / service work) | 1.00ms (1.0k/s) | **~1.00ms (+0.02%)** | **~1.00ms (~0.00%)** | **~1.00ms (+0.08%)** |
 
 \* Direct / factory variants respectively.
 
@@ -48,7 +48,7 @@ Sampling configuration (Ginkgo + `gomega/gmeasure`):
 
 - **CPU:** 13th Gen Intel Core i9-13900HX (32 CPUs, `x86_64`)
 - **Go:** `go1.27.2 linux/amd64`
-- **Rays:** `github.com/BeamFoundry/rays v0.6.0-rc.1`
+- **Rays:** `github.com/BeamFoundry/rays v0.6.0-rc.1` (controllers), `v0.6.0-rc.2` + `rays-web-security v0.5.0-rc.1` (security)
 - **Fiber:** `github.com/gofiber/fiber/v3 v3.7.0`
 - **fasthttp:** `github.com/valyala/fasthttp v1.81.0`
 - **Metric shown:** Median of per-request batch averages (with single-core `req/s` = `1 / median`)
@@ -80,7 +80,7 @@ Sampling configuration (Ginkgo + `gomega/gmeasure`):
 | `fasthttp_err` | 130ns (7.69M/s) | 127ns (7.87M/s) · 0.98x | 288ns (3.47M/s) · 2.22x | 2.27x |
 | `fasthttp_handler` | 130ns (7.69M/s) *(fasthttp)* | 130ns (7.69M/s) · 1.00x | — | — |
 
-\* Single-run scheduling/GC jitter on `fiber/canonical` (compare with `fiber/canonical_void` at `114ns` and the security suite's `fiber-no-security/canonical` at `110ns`).
+\* Single-run scheduling/GC jitter on `fiber/canonical` (compare with `fiber/canonical_void` at `114ns` and the security suite's `fiber-no-security/canonical` at `111ns`).
 
 **Summary (geometric mean overhead vs. plain `fiber`, common methods):**
 - **`rays-factory`:** **`0.97x`** (all methods) | **`0.97x`** (Fiber / `fasthttp` methods)
@@ -127,26 +127,26 @@ These benchmarks measure the overhead of `rays-web-security` with stateless `Bas
 
 | Method | `fiber (no-sec)` | `rays (no-sec)` | `rays (noop)` | `fiber (bcrypt)` | `rays (bcrypt)` | `noop / no-sec` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `canonical` | 110ns (9.09M/s) | 278ns (3.60M/s) · 2.53x | 985ns (1.02M/s) · 8.95x | 634.04µs (1.6k/s) | 629.40µs (1.6k/s) · 0.99x | 3.54x |
-| `canonical_factory` | 117ns (8.55M/s) | 116ns (8.62M/s) · 0.99x | 816ns (1.23M/s) · 6.97x | 629.21µs (1.6k/s) | 629.86µs (1.6k/s) · 1.00x | 7.03x |
+| `canonical` | 111ns (9.01M/s) | 280ns (3.57M/s) · 2.52x | 1.04µs (959.7k/s) · 9.39x | 631.33µs (1.6k/s) | 632.02µs (1.6k/s) · 1.00x | 3.72x |
+| `canonical_factory` | 114ns (8.77M/s) | 114ns (8.77M/s) · 1.00x | 782ns (1.28M/s) · 6.86x | 629.92µs (1.6k/s) | 630.48µs (1.6k/s) · 1.00x | 6.86x |
 
 **Summary (geometric mean overhead):**
-- **`rays-no-security` vs. `fiber-no-security`:** `1.58x`
-- **`rays-basic-auth-noop` vs. `fiber-no-security`:** `7.90x` (**avg +787 ns**)
-- **`rays-basic-auth-noop` / `rays-no-security`:** `4.99x` (**avg +704 ns** pure security overhead)
+- **`rays-no-security` vs. `fiber-no-security`:** `1.59x`
+- **`rays-basic-auth-noop` vs. `fiber-no-security`:** `8.02x` (**avg +799 ns**)
+- **`rays-basic-auth-noop` / `rays-no-security`:** `5.05x` (**avg +715 ns** pure security overhead)
 - **`rays-basic-auth` vs. `fiber-basic-auth` (BCrypt):** **`1.00x`**
 
 ### 2. Security Simple JSON Response (`{"message":"hello","status":200}`)
 
 | Method | `fiber (no-sec)` | `rays (no-sec)` | `rays (noop)` | `fiber (bcrypt)` | `rays (bcrypt)` | `noop / no-sec` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `canonical` | 304ns (3.29M/s) | 475ns (2.11M/s) · 1.56x | 1.24µs (807.1k/s) · 4.08x | 629.57µs (1.6k/s) | 629.73µs (1.6k/s) · 1.00x | 2.61x |
-| `canonical_factory` | 306ns (3.27M/s) | 307ns (3.26M/s) · 1.00x | 1.11µs (901.7k/s) · 3.62x | 630.24µs (1.6k/s) | 633.55µs (1.6k/s) · 1.01x | 3.61x |
+| `canonical` | 300ns (3.33M/s) | 479ns (2.09M/s) · 1.60x | 1.23µs (812.3k/s) · 4.10x | 630.94µs (1.6k/s) | 631.68µs (1.6k/s) · 1.00x | 2.57x |
+| `canonical_factory` | 316ns (3.16M/s) | 306ns (3.27M/s) · 0.97x | 1.04µs (956.9k/s) · 3.31x | 630.73µs (1.6k/s) | 630.56µs (1.6k/s) · 1.00x | 3.42x |
 
 **Summary (geometric mean overhead):**
-- **`rays-no-security` vs. `fiber-no-security`:** `1.25x`
-- **`rays-basic-auth-noop` vs. `fiber-no-security`:** `3.84x` (**avg +869 ns**)
-- **`rays-basic-auth-noop` / `rays-no-security`:** `3.07x` (**avg +783 ns** pure security overhead)
+- **`rays-no-security` vs. `fiber-no-security`:** `1.24x`
+- **`rays-basic-auth-noop` vs. `fiber-no-security`:** `3.68x` (**avg +830 ns**)
+- **`rays-basic-auth-noop` / `rays-no-security`:** `2.96x` (**avg +745 ns** pure security overhead)
 - **`rays-basic-auth` vs. `fiber-basic-auth` (BCrypt):** **`1.00x`**
 
 ### Notes on Specific Rows

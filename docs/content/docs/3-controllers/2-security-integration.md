@@ -9,7 +9,7 @@ Rays Fiber is designed to deeply integrate with the **Rays Web Security** framew
 
 ## Binding `HttpSecurity` to Servers
 
-By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server.
+By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server when `rays-fiber` is the only registered security engine. When the application registers more than one security engine, add an untagged `FiberServer` argument to the primary policy so it binds explicitly to `rays.fiber.primary`; without it, container initialization fails with `AmbiguousSecurityServer`.
 
 To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `FiberServer` struct tag:
 

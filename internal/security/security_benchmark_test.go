@@ -117,6 +117,7 @@ func buildSecBenchHttpSecurity() *HttpSecurity {
 		AnyRequest().HasAuthority("ROLE_ADMIN").
 		Csrf().Disable().
 		Basic().
+		SessionCreationPolicy().Stateless().
 		Build()
 }
 
