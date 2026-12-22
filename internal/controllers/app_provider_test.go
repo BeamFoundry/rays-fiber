@@ -2,6 +2,7 @@ package controllers_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -117,6 +118,19 @@ type TestShutdownListenConfig struct {
 var _ FiberListenConfig = &TestShutdownListenConfig{}
 
 func (this *TestShutdownListenConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
+	cfg.DisableStartupMessage = true
+	cfg.ShutdownTimeout = this.timeout
+}
+
+type TestSecondShutdownListenConfig struct {
+	Component
+	FiberServer `Name:"admin"`
+	timeout     time.Duration
+}
+
+var _ FiberListenConfig = &TestSecondShutdownListenConfig{}
+
+func (this *TestSecondShutdownListenConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
 	cfg.DisableStartupMessage = true
 	cfg.ShutdownTimeout = this.timeout
 }
@@ -356,47 +370,65 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		Expect(appProvider.Shutdown()).To(Succeed())
 	})
 
-	It("honors positive shutdownTimeout from FiberListenConfig recorded in Run", func() {
+	It("honors positive shutdownTimeout from FiberListenConfig recorded in Run and returns drain deadline errors", func() {
 		//nolint:errcheck // Not tested
 		GetContainer().LoadConfigAt(map[string]any{
 			"address": "127.0.0.1:0",
 		}, "rays.fiber.servers.api")
+		//nolint:errcheck // Not tested
+		GetContainer().LoadConfigAt(map[string]any{
+			"address": "127.0.0.1:0",
+		}, "rays.fiber.servers.admin")
 		AddBeamFor(&TestShutdownListenConfig{timeout: 50 * time.Millisecond})
+		AddBeamFor(&TestSecondShutdownListenConfig{timeout: 50 * time.Millisecond})
 		GetContainer().EnableScanning()
 		Expect(GetContainer().Initialize()).To(Succeed())
 		rawProvider := GetBeamScopedInstance[*DefaultFiberAppProvider]()
 		apiApp, err := rawProvider.Provide(reflect.TypeFor[*TestApiController]())
 		Expect(err).NotTo(HaveOccurred())
-		started := make(chan struct{})
+		adminApp, err := rawProvider.Provide(reflect.TypeFor[*struct {
+			FiberServer `Name:"admin"`
+		}]())
+		Expect(err).NotTo(HaveOccurred())
+
 		release := make(chan struct{})
 		defer close(release)
-		apiApp.Get("/slow", func(ctx fiber.Ctx) error {
-			close(started)
-			<-release
-			return ctx.SendString("done")
-		})
-		listenAddr := make(chan string, 1)
-		apiApp.Hooks().OnListen(func(data fiber.ListenData) error {
-			listenAddr <- "http://" + data.Host + ":" + data.Port + "/slow"
-			return nil
-		})
+		listenAddr := make(chan string, 2)
+		started := make(chan struct{}, 2)
+		for _, app := range []*fiber.App{apiApp, adminApp} {
+			app.Get("/slow", func(ctx fiber.Ctx) error {
+				started <- struct{}{}
+				<-release
+				return ctx.SendString("done")
+			})
+			app.Hooks().OnListen(func(data fiber.ListenData) error {
+				listenAddr <- "http://" + data.Host + ":" + data.Port + "/slow"
+				return nil
+			})
+		}
+
 		var wg sync.WaitGroup
 		rawProvider.Run(&wg)
-		var url string
-		Eventually(listenAddr).Should(Receive(&url))
-		go func() {
-			defer GinkgoRecover()
-			req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
-			Expect(reqErr).NotTo(HaveOccurred())
-			resp, doErr := http.DefaultClient.Do(req)
-			if resp != nil {
-				Expect(resp.Body.Close()).To(Succeed())
-			}
-			_ = doErr
-		}()
-		Eventually(started).Should(BeClosed())
+		for range 2 {
+			var url string
+			Eventually(listenAddr).Should(Receive(&url))
+			go func(target string) {
+				defer GinkgoRecover()
+				req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, target, http.NoBody)
+				Expect(reqErr).NotTo(HaveOccurred())
+				resp, doErr := http.DefaultClient.Do(req)
+				if resp != nil {
+					Expect(resp.Body.Close()).To(Succeed())
+				}
+				_ = doErr
+			}(url)
+		}
+		Eventually(started).Should(Receive())
+		Eventually(started).Should(Receive())
 		start := time.Now()
-		Expect(rawProvider.Shutdown()).To(Succeed())
+		shutdownErr := rawProvider.Shutdown()
+		Expect(shutdownErr).To(HaveOccurred())
+		Expect(errors.Is(shutdownErr, context.DeadlineExceeded)).To(BeTrue())
 		Expect(time.Since(start)).To(BeNumerically("<", 500*time.Millisecond))
 		wg.Wait()
 	})

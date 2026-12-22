@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -243,25 +244,32 @@ func (this *DefaultFiberAppProvider) Run(wg *sync.WaitGroup) {
 }
 
 func (this *DefaultFiberAppProvider) Shutdown() Error {
+	var firstErr Error
 	apps, timeouts := this.snapshotShutdownState()
 	for name, app := range apps {
 		timeout, ok := timeouts[name]
 		if !ok {
 			timeout = this.appsConfig.ShutdownTimeout(name)
 		}
-		err := Try(func() {
-			switch {
-			case timeout < 0:
-				RaiseNilErr(app.Shutdown())
-			case timeout == 0:
-				RaiseNilErr(app.ShutdownWithTimeout(defaultShutdownTimeout))
-			default:
-				RaiseNilErr(app.ShutdownWithTimeout(timeout))
+		var rawErr error
+		switch {
+		case timeout < 0:
+			rawErr = app.Shutdown()
+		case timeout == 0:
+			rawErr = app.ShutdownWithTimeout(defaultShutdownTimeout)
+		default:
+			rawErr = app.ShutdownWithTimeout(timeout)
+		}
+		if rawErr != nil && !errors.Is(rawErr, fiber.ErrNotRunning) {
+			err := NewWrappedError("ShutdownError", rawErr, "server", name)
+			if firstErr == nil {
+				firstErr = err
+			} else {
+				err.LogError()
 			}
-		})
-		err.LogError()
+		}
 	}
-	return nil
+	return firstErr
 }
 
 func (this *DefaultFiberAppProvider) PostConstruct() Error {
