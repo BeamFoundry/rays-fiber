@@ -243,6 +243,12 @@ func (this *DefaultFiberAppProvider) Run(wg *sync.WaitGroup) {
 	}
 }
 
+// Shutdown stops all initialized Fiber apps, honoring each server's effective shutdownTimeout.
+// Hook panics are contained per app so remaining servers still shut down; real drain errors
+// (excluding [fiber.ErrNotRunning]) are wrapped with ShutdownError so callers can inspect them
+// with errors.Is. Note that when a bounded shutdown times out while a request is still in flight,
+// fasthttp resets its internal stop flag on return, so an existing keep-alive connection may admit
+// another request if the process outlives Shutdown.
 func (this *DefaultFiberAppProvider) Shutdown() Error {
 	var firstErr Error
 	apps, timeouts := this.snapshotShutdownState()
@@ -252,16 +258,20 @@ func (this *DefaultFiberAppProvider) Shutdown() Error {
 			timeout = this.appsConfig.ShutdownTimeout(name)
 		}
 		var rawErr error
-		switch {
-		case timeout < 0:
-			rawErr = app.Shutdown()
-		case timeout == 0:
-			rawErr = app.ShutdownWithTimeout(defaultShutdownTimeout)
-		default:
-			rawErr = app.ShutdownWithTimeout(timeout)
+		err := Try(func() {
+			switch {
+			case timeout < 0:
+				rawErr = app.Shutdown()
+			case timeout == 0:
+				rawErr = app.ShutdownWithTimeout(defaultShutdownTimeout)
+			default:
+				rawErr = app.ShutdownWithTimeout(timeout)
+			}
+		})
+		if err == nil && rawErr != nil && !errors.Is(rawErr, fiber.ErrNotRunning) {
+			err = NewWrappedError("ShutdownError", rawErr, "server", name)
 		}
-		if rawErr != nil && !errors.Is(rawErr, fiber.ErrNotRunning) {
-			err := NewWrappedError("ShutdownError", rawErr, "server", name)
+		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			} else {

@@ -432,6 +432,58 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		Expect(time.Since(start)).To(BeNumerically("<", 500*time.Millisecond))
 		wg.Wait()
 	})
+
+	It("contains shutdown-hook panics per app so remaining servers still shut down", func() {
+		//nolint:errcheck // Not tested
+		GetContainer().LoadConfigAt(map[string]any{
+			"address": "127.0.0.1:0",
+		}, "rays.fiber.servers.api")
+		//nolint:errcheck // Not tested
+		GetContainer().LoadConfigAt(map[string]any{
+			"address": "127.0.0.1:0",
+		}, "rays.fiber.servers.admin")
+		AddBeamFor(&TestShutdownListenConfig{timeout: 50 * time.Millisecond})
+		AddBeamFor(&TestSecondShutdownListenConfig{timeout: 50 * time.Millisecond})
+		GetContainer().EnableScanning()
+		Expect(GetContainer().Initialize()).To(Succeed())
+		rawProvider := GetBeamScopedInstance[*DefaultFiberAppProvider]()
+		apiApp, err := rawProvider.Provide(reflect.TypeFor[*TestApiController]())
+		Expect(err).NotTo(HaveOccurred())
+		adminApp, err := rawProvider.Provide(reflect.TypeFor[*struct {
+			FiberServer `Name:"admin"`
+		}]())
+		Expect(err).NotTo(HaveOccurred())
+
+		var mu sync.Mutex
+		hooksCalled := 0
+		listenAddr := make(chan string, 2)
+		for _, app := range []*fiber.App{apiApp, adminApp} {
+			app.Hooks().OnListen(func(data fiber.ListenData) error {
+				listenAddr <- data.Host + ":" + data.Port
+				return nil
+			})
+			app.Hooks().OnPreShutdown(func() error {
+				mu.Lock()
+				hooksCalled++
+				mu.Unlock()
+				panic("boom")
+			})
+		}
+
+		var wg sync.WaitGroup
+		rawProvider.Run(&wg)
+		for range 2 {
+			Eventually(listenAddr).Should(Receive())
+		}
+
+		shutdownErr := rawProvider.Shutdown()
+		Expect(shutdownErr).To(HaveOccurred())
+		Expect(shutdownErr.Name()).To(Equal("PanicError"))
+		Expect(hooksCalled).To(Equal(2))
+		Expect(apiApp.Server().Shutdown()).To(Succeed())
+		Expect(adminApp.Server().Shutdown()).To(Succeed())
+		wg.Wait()
+	})
 })
 
 type TestDefaultFiberServerComponent struct {
