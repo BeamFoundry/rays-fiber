@@ -121,8 +121,8 @@ type errorHandlerLocalKey struct{}
 type FiberAppServerConfig struct {
 	Component
 	config             *FiberServersConfigurationProperties `@:"Inject"`
-	configCustomizer   map[string][]FiberConfig             `@:"Inject{GroupBy=Server,Default=primary}"`
-	listenerCustomizer map[string][]FiberListenConfig       `@:"Inject{GroupBy=Server,Default=primary}"`
+	configCustomizer   map[string][]FiberConfig             `@:"Inject{GroupBy=FiberServer,Default=primary}"`
+	listenerCustomizer map[string][]FiberListenConfig       `@:"Inject{GroupBy=FiberServer,Default=primary}"`
 }
 
 func (this *FiberAppServerConfig) Exists(name string) bool {

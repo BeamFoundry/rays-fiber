@@ -134,7 +134,7 @@ import (
 
 type MyCustomFiberConfig struct {
     Component
-    // Server `Name:"admin-api"` // Optional: Use this to apply configs to a specific server
+    // FiberServer `Name:"admin-api"` // Optional: Use this to apply configs to a specific server
 }
 
 // Intercepts the fiber.Config before the App is instantiated

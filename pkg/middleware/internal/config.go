@@ -15,8 +15,8 @@ type FiberMwConfig[T any] struct {
 func (this *FiberMwConfig[T]) GetConfig(instance any) *T {
 	config := this.servers["primary"]
 
-	if field := FindFieldForInterface[Server](reflect.TypeOf(instance)); field != nil {
-		if server := GetFieldFirstTag(field, []string{"_", "Name", "Server"}); server != "" {
+	if vals, err := DefaultTypeCache.ParseForInterface[Server](reflect.TypeOf(instance)); err == nil {
+		if server := vals.GetOrDefault("Name", ""); server != "" {
 			if cfg, ok := this.servers[server]; ok {
 				config = cfg
 			}

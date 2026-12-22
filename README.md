@@ -149,15 +149,40 @@ func (this *UserController) CreateUser(
 
 Rays Fiber supports running multiple web servers simultaneously (e.g., a "primary" public API and a "secondary" internal admin API).
 
-By default, all `FiberController` components are mounted to the `"primary"` server. If you want a controller to mount to a different server, simply embed the `Server` marker interface (from `github.com/BeamFoundry/rays/pkg/core`) into your struct and provide the target server's name via a struct tag:
+By default, all `FiberController` components are mounted to the `"primary"` server. If you want a controller to mount to a different server, simply embed the `FiberServer` marker interface (from `github.com/BeamFoundry/rays-fiber/pkg/core`) into your struct and provide the target server's name via a struct tag:
 
 ```go
 type AdminController struct {
     FiberController
-    Server          `Name:"admin-api"`   // Binds this controller to the "admin-api" server
+    FiberServer     `Name:"admin-api"`   // Binds this controller to the "admin-api" server
     RequestMapping  `Path:"/internal/admin"`
 }
 ```
+
+### Supported Controller Methods & Benchmarks
+
+A `FiberController` supports every handler signature accepted by Fiber v3 in two patterns:
+
+1. **Annotated Direct Methods** — first parameter is an anonymous `struct{ RequestMapping ... }`, followed directly by the handler parameters (concise default, ~170–180 ns dispatch overhead for canonical handlers).
+2. **Annotated Factory Methods** — take **only** the anonymous `struct{ RequestMapping ... }` and return the handler function (`fiber.Handler`, `http.Handler`, `fasthttp.RequestHandler`, etc.), invoked once at startup for **zero request-time reflection**.
+
+| Handler Family | Direct Signature Example | Factory Signature Example |
+| :--- | :--- | :--- |
+| **Canonical (`fiber.Ctx`)** | `(_ struct{...}, ctx fiber.Ctx) error` / void | `(_ struct{...}) fiber.Handler` / `func(fiber.Ctx)` |
+| **Express (`fiber.Req`, `fiber.Res`)** | `(_ struct{...}, req fiber.Req, res fiber.Res[, next]) [error]` (10 variants) | `(_ struct{...}) func(fiber.Req, fiber.Res[, next]) [error]` |
+| **Standard Library (`net/http`)** | `(_ struct{...}, w http.ResponseWriter, r *http.Request)` | `(_ struct{...}) func(http.ResponseWriter, *http.Request)` / `http.HandlerFunc` / `http.Handler` |
+| **`fasthttp`** | `(_ struct{...}, ctx *fasthttp.RequestCtx) [error]` | `(_ struct{...}) fasthttp.RequestHandler` / `func(*fasthttp.RequestCtx) [error]` |
+
+Selected median results (`go1.27.2`, Intel Core i9-13900HX, single-core `req/s` = `1 / median`, run via `make benchmark`):
+
+| Workload (`canonical`) | `fiber` (no-sec) | `rays-factory` | `rays-annotated` | `rays (basic-auth noop)` | `fiber` / `rays` (bcrypt cost 4) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Plain String** (`"Hello, World!"`) | 110ns (9.09M/s) | 116ns (8.62M/s) | 278ns (3.60M/s) | 985ns (1.02M/s) / 816ns (1.23M/s)* | 634.04µs / 629.40µs (1.6k/s) |
+| **Simple JSON** (`{"message":"hello","status":200}`) | 304ns (3.29M/s) | 307ns (3.26M/s) | 475ns (2.11M/s) | 1.24µs (807.1k/s) / 1.11µs (901.7k/s)* | 629.57µs / 629.73µs (1.6k/s) |
+
+\* Direct / factory variants respectively. Stateless BasicAuth (`NoOpPasswordEncoder`) adds **~704–783 ns/req** on top of `rays-no-security` (**~787–869 ns/req** vs. plain Fiber).
+
+See the full [Controller Methods](https://rays.bfdy.dev/rays-fiber/docs/3-controllers/3-controller-methods/) and [Benchmarks & Overhead](https://rays.bfdy.dev/rays-fiber/docs/3-controllers/4-benchmarks/) documentation for every signature and the complete benchmark tables.
 
 ## Global and Path Filters
 
@@ -217,12 +242,12 @@ type PostMetricsFilter struct {
 
 ### Multi-Server Support
 
-Just like Controllers, `FiberPathFilter` components apply to the `"primary"` server by default. You can easily bind them to secondary servers using the `Server` marker interface:
+Just like Controllers, `FiberPathFilter` components apply to the `"primary"` server by default. You can easily bind them to secondary servers using the `FiberServer` marker interface:
 
 ```go
 type AdminGlobalFilter struct {
     FiberPathFilter
-    Server `Name:"admin-api"` // Bind globally to the admin server
+    FiberServer `Name:"admin-api"` // Bind globally to the admin server
 
     Logger
 }
@@ -236,12 +261,12 @@ Rays Fiber is designed to deeply integrate with the **Rays Web Security** framew
 
 By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server.
 
-To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `Server` struct tag:
+To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `FiberServer` struct tag:
 
 ```go
 func (this *SecurityConfig) AdminHttpSecurity(
     server struct {
-        Server `Name:"admin-api"` // Secures the admin-api server
+        FiberServer `Name:"admin-api"` // Secures the admin-api server
     },
 ) *HttpSecurity {
     return (&HttpSecurityBuilder{}).
@@ -427,7 +452,7 @@ import (
 
 type MyCustomFiberConfig struct {
     Component
-    // Server `Name:"admin-api"` // Optional: Use this to apply configs to a specific server
+    // FiberServer `Name:"admin-api"` // Optional: Use this to apply configs to a specific server
 }
 
 // Intercepts the fiber.Config before the App is instantiated

@@ -5,45 +5,42 @@ weight: 4
 
 # Benchmarks & Overhead
 
-A common question when using declarative, reflection-discovered controllers is how much runtime overhead the abstraction adds compared to registering handlers directly on a plain `*fiber.App`.
+A common question when using declarative, reflection-discovered controllers is how much runtime overhead the abstraction adds compared to registering handlers directly on a plain `*fiber.App` — both with and without `rays-web-security`.
 
 Rays Fiber is designed so that **route discovery and wiring happen once at startup**, leaving minimal or zero overhead on the hot request path:
 
-- **Annotated Factory Methods (`rays-factory`):** Invoked **once at startup** during controller registration. The returned Go function or handler is registered directly with Fiber, so request dispatch involves **zero reflection** and tracks plain Fiber closely across the suite (**`1.00x`** geometric mean on JSON and **`1.02x`** across Fiber/`fasthttp` methods on plain string, though individual plain-string microbenchmark rows show variance up to **`1.41x`** on `expr_nt_err_no` and **`1.37x`** on `http_func`).
+- **Annotated Factory Methods (`rays-factory`):** Invoked **once at startup** during controller registration. The returned Go function or handler is registered directly with Fiber, so request dispatch involves **zero reflection** and matches plain Fiber across the suite (**`0.97x`** geometric mean on plain string and **`0.99x`** on simple JSON).
 - **Annotated Direct Methods (`rays-annotated`):** Because Go methods with a leading anonymous annotation struct parameter cannot be passed directly to Fiber as a `fiber.Handler`, Rays Fiber invokes them through a tightly optimized `reflect.Value.Call` wrapper:
   - `Method.Func`, the controller receiver `reflect.Value`, and the injected anonymous struct value are hoisted once at registration.
   - Per-request argument slices use stack-allocated fixed-size arrays (`[3]reflect.Value`, `[4]reflect.Value`, `[5]reflect.Value`).
   - Interface arguments (`fiber.Ctx`, `fiber.Req`, `fiber.Res`, `http.ResponseWriter`) preserve their exact interface `reflect.Type` via `reflect.ValueOf(&arg).Elem()`, avoiding per-request interface-implementation scans.
   - Nil error returns short-circuit before interface boxing.
+- **Security Filter Chain (`rays-web-security`):** With stateless BasicAuth and `NoOpPasswordEncoder`, the full security filter chain adds **~700–800 ns/req** on top of `rays-no-security` (**~790–870 ns/req** total vs. plain Fiber) — still delivering **~1.0M–1.2M req/s** single-core on plain text and **~800k–900k req/s** on simple JSON. With BCrypt (cost 4) enabled on both sides, `rays-basic-auth` matches plain Fiber's `basicauth` middleware at **`1.00x`** (~1.6k req/s).
 
-Dispatch overhead for annotated direct methods is **signature- and workload-specific** — it depends on argument count, return type, and handler adaptor (for example, ~107–291 ns on plain string and ~124–236 ns on simple JSON across Fiber/`fasthttp` signatures, and larger in absolute terms on `http_func` due to `net/http` adaptation). For annotated factory methods, request-time reflection is eliminated, yielding near-parity with plain Fiber on average (with per-method plain-string medians ranging up to `1.41x` for `expr_nt_err_no`, and JSON medians within `0.97x`–`1.04x`).
+> **About `req/s`:** Throughput values shown in parentheses (`M/s`, `k/s`, `/s`) are **single-core theoretical throughput** derived directly from the median per-request latency (`1 / latency`), measured in-process via `fasthttp.RequestCtx` without network socket overhead.
 
 ## Putting the Overhead in Perspective (Canonical `fiber.Ctx` Example)
 
-Using the **canonical `fiber.Ctx` handler** as a reference — where annotated direct dispatch adds approximately **180 ns** (+181 ns on plain string, +171 ns on simple JSON) while the factory variant matches plain Fiber (+0 ns plain string, +2 ns JSON) — the relative impact depends on how much work the handler does:
+Using the **canonical `fiber.Ctx` handler** as a reference:
 
-| Workload (`canonical`) | Baseline Latency | Annotated Direct Overhead (~180 ns) | Annotated Factory Overhead |
-| :--- | ---: | ---: | ---: |
-| Static `"Hello, World!"` string | ~110 ns | ~2.65x (+181 ns) | **1.00x** (+0 ns) |
-| Minimal JSON (`{"message":"hello","status":200}`) | ~320 ns | ~1.53x (+171 ns) | **1.01x** (+2 ns) |
-| Typical API endpoint (1 ms DB / service work) | 1,000,000 ns | **~0.02%** (+180 ns) | **~0.00%** |
+| Workload (`canonical`) | Baseline (`fiber`) | Annotated Direct (`rays-annotated`) | Annotated Factory (`rays-factory`) | Stateless BasicAuth (`rays-basic-auth-noop`) |
+| :--- | ---: | ---: | ---: | ---: |
+| Static `"Hello, World!"` string | 110ns (9.09M/s) | 278ns (3.60M/s) | **116ns (8.62M/s)** | 985ns (1.02M/s) / 816ns (1.23M/s)* |
+| Minimal JSON (`{"message":"hello","status":200}`) | 304ns (3.29M/s) | 475ns (2.11M/s) | **307ns (3.26M/s)** | 1.24µs (807.1k/s) / 1.11µs (901.7k/s)* |
+| Typical API endpoint (1 ms DB / service work) | 1.00ms (1.0k/s) | **~1.00ms (+0.02%)** | **~1.00ms (~0.00%)** | **~1.00ms (+0.09%)** |
 
-Other signatures have different absolute dispatch costs (see the full tables below), but the same trade-off applies in practice:
-- For typical HTTP APIs doing JSON decoding, authentication, database queries, or downstream calls, **annotated direct methods** add negligible overhead compared to millisecond-scale I/O.
-- For ultra-low-latency, microsecond-scale endpoints (health checks, in-memory caches, high-QPS proxies), switching a controller method to an **annotated factory method** avoids request-time reflection while keeping full declarative `RequestMapping`, middleware, and filter support.
+\* Direct / factory variants respectively.
 
 ## Benchmark Methodology
 
-The benchmark suite in [`internal/controllers/controller_benchmark_test.go`](https://github.com/BeamFoundry/rays-fiber/blob/main/internal/controllers/controller_benchmark_test.go) uses Ginkgo and `gomega/gmeasure` to compare every supported handler signature across:
+The benchmark suites live in:
+- [`internal/controllers/controller_benchmark_test.go`](https://github.com/BeamFoundry/rays-fiber/blob/main/internal/controllers/controller_benchmark_test.go) — compares every supported handler signature across `fiber`, `rays-factory`, and `rays-annotated` (each in its own `*fiber.App`, 18 routes, identical `fiber.Config` and tx-context binding).
+- [`internal/security/security_benchmark_test.go`](https://github.com/BeamFoundry/rays-fiber/blob/main/internal/security/security_benchmark_test.go) — compares `canonical` and `canonical_factory` across `fiber-no-security`, `rays-no-security`, `rays-basic-auth-noop` (`NoOpPasswordEncoder`, CSRF disabled, `INFO` logging), `fiber-basic-auth` (BCrypt cost 4), and `rays-basic-auth` (BCrypt cost 4).
 
-- **`fiber`**: Plain `fiber.New(...)` with `app.Group("/bench")` route registration.
-- **`rays-factory`**: `FiberController` using annotated factory methods.
-- **`rays-annotated`**: `FiberController` using annotated direct methods.
-
-To isolate **method-dispatch overhead** fairly:
-- Each implementation runs in its own `*fiber.App` with identical `/bench/<method>` paths, identical route count (18 routes), identical `fiber.Config`, and equivalent transaction-context binding middleware.
-- Each route case runs an initial functional assertion (`200 OK` and exact body match) and **50 warmup requests**, followed by **1,000 measured samples** of **250 requests per sample** (250,000 measured requests per route case).
-- Two response workloads are tested:
+Sampling configuration (Ginkgo + `gomega/gmeasure`):
+- Fast cases (`controllers`, `no-security`, and `rays-basic-auth-noop`): **50 warmup requests**, **1,000 samples × 250 requests** (250,000 measured requests per route case).
+- BCrypt cases (`fiber-basic-auth`, `rays-basic-auth`, cost 4): **5 warmup requests**, **200 samples × 5 requests**.
+- Two response workloads:
   1. **Plain String Response:** `"Hello, World!"`
   2. **Simple JSON Response:** `{"message":"hello","status":200}`
 
@@ -51,84 +48,123 @@ To isolate **method-dispatch overhead** fairly:
 
 - **CPU:** 13th Gen Intel Core i9-13900HX (32 CPUs, `x86_64`)
 - **Go:** `go1.27.2 linux/amd64`
+- **Rays:** `github.com/BeamFoundry/rays v0.6.0-rc.1`
 - **Fiber:** `github.com/gofiber/fiber/v3 v3.7.0`
 - **fasthttp:** `github.com/valyala/fasthttp v1.81.0`
-- **Metric shown:** Median of the 1,000 per-request batch averages
+- **Metric shown:** Median of per-request batch averages (with single-core `req/s` = `1 / median`)
 
 ---
 
-## Benchmark Report
+## Controller Benchmarks
 
 ### 1. Plain String Response (`"Hello, World!"`)
 
-| Method | `fiber` | `rays-factory` (vs `fiber`) | `rays-annotated` (vs `fiber`) | `annotated / factory` |
+| Method | `fiber` | `rays-factory` | `rays-annotated` | `annotated / factory` |
 | :--- | ---: | ---: | ---: | ---: |
-| `canonical` | 110ns | 110ns (1.00x) | 291ns (2.65x) | 2.65x |
-| `canonical_void` | 126ns | 118ns (0.94x) | 263ns (2.09x) | 2.23x |
-| `expr` | 125ns | 125ns (1.00x) | 332ns (2.66x) | 2.66x |
-| `expr_void` | 125ns | 127ns (1.02x) | 296ns (2.37x) | 2.33x |
-| `expr_nt` | 151ns | 152ns (1.01x) | 375ns (2.48x) | 2.47x |
-| `expr_nt_void` | 153ns | 158ns (1.03x) | 444ns (2.90x) | 2.81x |
-| `expr_nt_no` | 155ns | 154ns (0.99x) | 376ns (2.43x) | 2.44x |
-| `expr_nt_no_void` | 157ns | 157ns (1.00x) | 341ns (2.17x) | 2.17x |
-| `expr_nt_err` | 167ns | 153ns (0.92x) | 377ns (2.26x) | 2.46x |
-| `expr_nt_err_void` | 151ns | 176ns (1.17x) | 325ns (2.15x) | 1.85x |
-| `expr_nt_err_no` | 158ns | 222ns (1.41x) | 366ns (2.32x) | 1.65x |
-| `expr_nt_err_no_void` | 153ns | 150ns (0.98x) | 400ns (2.61x) | 2.67x |
-| `http_handler_func` | 3.03µs | 3.07µs (1.01x) | — | — |
-| `http_handler` | 4.03µs | 3.41µs (0.85x) | — | — |
-| `http_func` | 2.86µs | 3.92µs (1.37x) | 5.73µs (2.00x) | 1.46x |
-| `fasthttp` | 142ns | 128ns (0.90x) | 249ns (1.75x) | 1.95x |
-| `fasthttp_err` | 130ns | 129ns (0.99x) | 287ns (2.21x) | 2.22x |
-| `fasthttp_handler` | 142ns *(fasthttp baseline)* | 131ns (0.92x) | — | — |
+| `canonical` | 148ns (6.76M/s)* | 111ns (9.01M/s) · 0.75x | 284ns (3.52M/s) · 1.92x | 2.56x |
+| `canonical_void` | 114ns (8.77M/s) | 114ns (8.77M/s) · 1.00x | 249ns (4.02M/s) · 2.18x | 2.18x |
+| `expr` | 122ns (8.20M/s) | 125ns (8.00M/s) · 1.02x | 326ns (3.07M/s) · 2.67x | 2.61x |
+| `expr_void` | 124ns (8.06M/s) | 126ns (7.94M/s) · 1.02x | 288ns (3.47M/s) · 2.32x | 2.29x |
+| `expr_nt` | 142ns (7.04M/s) | 142ns (7.04M/s) · 1.00x | 362ns (2.76M/s) · 2.55x | 2.55x |
+| `expr_nt_void` | 143ns (6.99M/s) | 145ns (6.90M/s) · 1.01x | 321ns (3.12M/s) · 2.24x | 2.21x |
+| `expr_nt_no` | 141ns (7.09M/s) | 143ns (6.99M/s) · 1.01x | 365ns (2.74M/s) · 2.59x | 2.55x |
+| `expr_nt_no_void` | 144ns (6.94M/s) | 145ns (6.90M/s) · 1.01x | 321ns (3.12M/s) · 2.23x | 2.21x |
+| `expr_nt_err` | 146ns (6.85M/s) | 143ns (6.99M/s) · 0.98x | 355ns (2.82M/s) · 2.43x | 2.48x |
+| `expr_nt_err_void` | 146ns (6.85M/s) | 144ns (6.94M/s) · 0.99x | 325ns (3.08M/s) · 2.23x | 2.26x |
+| `expr_nt_err_no` | 147ns (6.80M/s) | 144ns (6.94M/s) · 0.98x | 362ns (2.76M/s) · 2.46x | 2.51x |
+| `expr_nt_err_no_void` | 152ns (6.58M/s) | 146ns (6.85M/s) · 0.96x | 327ns (3.06M/s) · 2.15x | 2.24x |
+| `http_handler_func` | 2.05µs (488.0k/s) | 1.76µs (567.5k/s) · 0.86x | — | — |
+| `http_handler` | 2.48µs (403.6k/s) | 2.00µs (499.0k/s) · 0.81x | — | — |
+| `http_func` | 2.21µs (451.9k/s) | 2.08µs (479.6k/s) · 0.94x | 2.32µs (431.4k/s) · 1.05x | 1.11x |
+| `fasthttp` | 130ns (7.69M/s) | 127ns (7.87M/s) · 0.98x | 247ns (4.05M/s) · 1.90x | 1.94x |
+| `fasthttp_err` | 130ns (7.69M/s) | 127ns (7.87M/s) · 0.98x | 288ns (3.47M/s) · 2.22x | 2.27x |
+| `fasthttp_handler` | 130ns (7.69M/s) *(fasthttp)* | 130ns (7.69M/s) · 1.00x | — | — |
+
+\* Single-run scheduling/GC jitter on `fiber/canonical` (compare with `fiber/canonical_void` at `114ns` and the security suite's `fiber-no-security/canonical` at `110ns`).
 
 **Summary (geometric mean overhead vs. plain `fiber`, common methods):**
-- **`rays-factory`:** `1.04x` (all methods) | **`1.02x`** (Fiber / `fasthttp` methods)
-- **`rays-annotated`:** `2.32x` (all methods) | **`2.34x`** (Fiber / `fasthttp` methods)
-- **`annotated / factory`** (Fiber / `fasthttp` methods): **`2.30x`**
+- **`rays-factory`:** **`0.97x`** (all methods) | **`0.97x`** (Fiber / `fasthttp` methods)
+- **`rays-annotated`:** `2.17x` (all methods) | **`2.28x`** (Fiber / `fasthttp` methods)
+- **`annotated / factory`** (Fiber / `fasthttp` methods): **`2.34x`**
 
 ---
 
 ### 2. Simple JSON Response (`{"message":"hello","status":200}`)
 
-| Method | `fiber` | `rays-factory` (vs `fiber`) | `rays-annotated` (vs `fiber`) | `annotated / factory` |
+| Method | `fiber` | `rays-factory` | `rays-annotated` | `annotated / factory` |
 | :--- | ---: | ---: | ---: | ---: |
-| `canonical` | 320ns | 322ns (1.01x) | 491ns (1.53x) | 1.52x |
-| `canonical_void` | 318ns | 317ns (1.00x) | 467ns (1.47x) | 1.47x |
-| `expr` | 317ns | 316ns (1.00x) | 537ns (1.69x) | 1.70x |
-| `expr_void` | 324ns | 333ns (1.03x) | 496ns (1.53x) | 1.49x |
-| `expr_nt` | 347ns | 352ns (1.01x) | 569ns (1.64x) | 1.62x |
-| `expr_nt_void` | 354ns | 356ns (1.01x) | 542ns (1.53x) | 1.52x |
-| `expr_nt_no` | 351ns | 349ns (0.99x) | 587ns (1.67x) | 1.68x |
-| `expr_nt_no_void` | 356ns | 357ns (1.00x) | 538ns (1.51x) | 1.51x |
-| `expr_nt_err` | 351ns | 347ns (0.99x) | 577ns (1.64x) | 1.66x |
-| `expr_nt_err_void` | 353ns | 347ns (0.98x) | 535ns (1.52x) | 1.54x |
-| `expr_nt_err_no` | 353ns | 367ns (1.04x) | 571ns (1.62x) | 1.56x |
-| `expr_nt_err_no_void` | 360ns | 356ns (0.99x) | 541ns (1.50x) | 1.52x |
-| `http_handler_func` | 2.93µs | 3.01µs (1.03x) | — | — |
-| `http_handler` | 3.46µs | 3.35µs (0.97x) | — | — |
-| `http_func` | 3.05µs | 3.02µs (0.99x) | 4.40µs (1.44x) | 1.46x |
-| `fasthttp` | 339ns | 331ns (0.98x) | 463ns (1.37x) | 1.40x |
-| `fasthttp_err` | 333ns | 339ns (1.02x) | 497ns (1.49x) | 1.47x |
-| `fasthttp_handler` | 339ns *(fasthttp baseline)* | 336ns (0.99x) | — | — |
+| `canonical` | 302ns (3.31M/s) | 297ns (3.37M/s) · 0.98x | 484ns (2.07M/s) · 1.60x | 1.63x |
+| `canonical_void` | 309ns (3.24M/s) | 302ns (3.31M/s) · 0.98x | 447ns (2.24M/s) · 1.45x | 1.48x |
+| `expr` | 313ns (3.19M/s) | 312ns (3.21M/s) · 1.00x | 527ns (1.90M/s) · 1.68x | 1.69x |
+| `expr_void` | 326ns (3.07M/s) | 325ns (3.08M/s) · 1.00x | 488ns (2.05M/s) · 1.50x | 1.50x |
+| `expr_nt` | 348ns (2.87M/s) | 349ns (2.87M/s) · 1.00x | 553ns (1.81M/s) · 1.59x | 1.58x |
+| `expr_nt_void` | 346ns (2.89M/s) | 338ns (2.96M/s) · 0.98x | 521ns (1.92M/s) · 1.51x | 1.54x |
+| `expr_nt_no` | 340ns (2.94M/s) | 350ns (2.86M/s) · 1.03x | 559ns (1.79M/s) · 1.64x | 1.60x |
+| `expr_nt_no_void` | 350ns (2.86M/s) | 339ns (2.95M/s) · 0.97x | 530ns (1.89M/s) · 1.51x | 1.56x |
+| `expr_nt_err` | 337ns (2.97M/s) | 334ns (2.99M/s) · 0.99x | 566ns (1.77M/s) · 1.68x | 1.69x |
+| `expr_nt_err_void` | 351ns (2.85M/s) | 336ns (2.98M/s) · 0.96x | 520ns (1.92M/s) · 1.48x | 1.55x |
+| `expr_nt_err_no` | 346ns (2.89M/s) | 339ns (2.95M/s) · 0.98x | 555ns (1.80M/s) · 1.60x | 1.64x |
+| `expr_nt_err_no_void` | 341ns (2.93M/s) | 351ns (2.85M/s) · 1.03x | 522ns (1.92M/s) · 1.53x | 1.49x |
+| `http_handler_func` | 2.77µs (361.4k/s) | 2.79µs (358.9k/s) · 1.01x | — | — |
+| `http_handler` | 2.69µs (371.2k/s) | 2.68µs (373.7k/s) · 0.99x | — | — |
+| `http_func` | 2.78µs (359.5k/s) | 2.75µs (363.5k/s) · 0.99x | 4.26µs (234.7k/s) · 1.53x | 1.55x |
+| `fasthttp` | 329ns (3.04M/s) | 338ns (2.96M/s) · 1.03x | 445ns (2.25M/s) · 1.35x | 1.32x |
+| `fasthttp_err` | 331ns (3.02M/s) | 329ns (3.04M/s) · 0.99x | 486ns (2.06M/s) · 1.47x | 1.48x |
+| `fasthttp_handler` | 329ns (3.04M/s) *(fasthttp)* | 336ns (2.98M/s) · 1.02x | — | — |
 
 **Summary (geometric mean overhead vs. plain `fiber`, common methods):**
-- **`rays-factory`:** **`1.00x`** (all methods) | **`1.00x`** (Fiber / `fasthttp` methods)
-- **`rays-annotated`:** `1.54x` (all methods) | **`1.55x`** (Fiber / `fasthttp` methods)
-- **`annotated / factory`** (Fiber / `fasthttp` methods): **`1.54x`**
+- **`rays-factory`:** **`0.99x`** (all methods) | **`0.99x`** (Fiber / `fasthttp` methods)
+- **`rays-annotated`:** **`1.54x`** (all methods) | **`1.54x`** (Fiber / `fasthttp` methods)
+- **`annotated / factory`** (Fiber / `fasthttp` methods): **`1.55x`**
+
+---
+
+## Security Benchmarks (`rays-web-security`)
+
+These benchmarks measure the overhead of `rays-web-security` with stateless `BasicAuth` (CSRF disabled, `INFO` logging) across both `NoOpPasswordEncoder` (isolating pure filter-chain overhead) and `BCryptPasswordEncoder` (cost 4, matching Fiber's `basicauth` middleware).
+
+### 1. Security Plain String Response (`"Hello, World!"`)
+
+| Method | `fiber (no-sec)` | `rays (no-sec)` | `rays (noop)` | `fiber (bcrypt)` | `rays (bcrypt)` | `noop / no-sec` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `canonical` | 110ns (9.09M/s) | 278ns (3.60M/s) · 2.53x | 985ns (1.02M/s) · 8.95x | 634.04µs (1.6k/s) | 629.40µs (1.6k/s) · 0.99x | 3.54x |
+| `canonical_factory` | 117ns (8.55M/s) | 116ns (8.62M/s) · 0.99x | 816ns (1.23M/s) · 6.97x | 629.21µs (1.6k/s) | 629.86µs (1.6k/s) · 1.00x | 7.03x |
+
+**Summary (geometric mean overhead):**
+- **`rays-no-security` vs. `fiber-no-security`:** `1.58x`
+- **`rays-basic-auth-noop` vs. `fiber-no-security`:** `7.90x` (**avg +787 ns**)
+- **`rays-basic-auth-noop` / `rays-no-security`:** `4.99x` (**avg +704 ns** pure security overhead)
+- **`rays-basic-auth` vs. `fiber-basic-auth` (BCrypt):** **`1.00x`**
+
+### 2. Security Simple JSON Response (`{"message":"hello","status":200}`)
+
+| Method | `fiber (no-sec)` | `rays (no-sec)` | `rays (noop)` | `fiber (bcrypt)` | `rays (bcrypt)` | `noop / no-sec` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `canonical` | 304ns (3.29M/s) | 475ns (2.11M/s) · 1.56x | 1.24µs (807.1k/s) · 4.08x | 629.57µs (1.6k/s) | 629.73µs (1.6k/s) · 1.00x | 2.61x |
+| `canonical_factory` | 306ns (3.27M/s) | 307ns (3.26M/s) · 1.00x | 1.11µs (901.7k/s) · 3.62x | 630.24µs (1.6k/s) | 633.55µs (1.6k/s) · 1.01x | 3.61x |
+
+**Summary (geometric mean overhead):**
+- **`rays-no-security` vs. `fiber-no-security`:** `1.25x`
+- **`rays-basic-auth-noop` vs. `fiber-no-security`:** `3.84x` (**avg +869 ns**)
+- **`rays-basic-auth-noop` / `rays-no-security`:** `3.07x` (**avg +783 ns** pure security overhead)
+- **`rays-basic-auth` vs. `fiber-basic-auth` (BCrypt):** **`1.00x`**
 
 ### Notes on Specific Rows
 
 - **`http_handler_func`, `http_handler`, and `fasthttp_handler`** do not have annotated direct equivalents (`—`) because those signatures return handler values (`http.HandlerFunc`, `http.Handler`, `fasthttp.RequestHandler`) and are inherently factory-style methods.
-- **`net/http` handlers (`http_*`)** take ~3 µs across all implementations (including plain Fiber) because Fiber must convert each `fasthttp.RequestCtx` to `http.ResponseWriter` / `*http.Request` via its `net/http` adaptor.
+- **`net/http` handlers (`http_*`)** take ~2–3 µs across all implementations (including plain Fiber) because Fiber must convert each `fasthttp.RequestCtx` to `http.ResponseWriter` / `*http.Request` via its `net/http` adaptor.
 
 ## Running the Benchmarks Yourself
 
-You can reproduce this report locally using the repository's `Makefile` targets:
+You can reproduce these reports locally using the repository's `Makefile` targets:
 
 ```bash
-# Run the 1,000-sample benchmark suite and print the median summary table
+# Run both controller and security benchmarks and print the median tables
 make benchmark
+
+# Run only one suite
+make benchmark-controllers
+make benchmark-security
 
 # Inspect alternative statistics (median, mean, min, or max) from the saved report
 BENCH_METRIC=mean make benchmark-report

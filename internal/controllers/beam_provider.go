@@ -17,13 +17,13 @@ var _ BeamProvider = &FiberControllerBeamProvider{}
 var _, _ = any(&FiberControllerBeamProvider{}).(BeamProvider)
 
 // ProvideBeam implements [core.BeamProvider].
-func (this *FiberControllerBeamProvider) ProvideBeam(instance reflect.Type, container InitializingContext) (parent Beam, controller []Beam) {
-	//nolint:errcheck //  TODO: Should log the error
-	Try(func() {
+func (this *FiberControllerBeamProvider) ProvideBeam(instance reflect.Type, container InitializingContext) (parent Beam, controller []Beam, err Error) {
+	err = Try(func() {
 		parentBuilder := RaiseVal(NewBeamBuilder(instance))
-		parent = parentBuilder.Build()
+		parent = RaiseVal(parentBuilder.Build())
 		fiberControllerBuilder := RaiseVal(NewBeamBuilder(FiberControllerConfig{}.New(parent, container)))
-		controller = []Beam{fiberControllerBuilder.Build()}
+		beam := RaiseVal(fiberControllerBuilder.Build())
+		controller = []Beam{beam}
 	})
-	return parent, controller
+	return parent, controller, err
 }

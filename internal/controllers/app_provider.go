@@ -3,10 +3,12 @@ package controllers
 import (
 	"context"
 	"fmt"
-	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
+
+	"github.com/gofiber/fiber/v3"
 
 	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/lang"
@@ -17,61 +19,97 @@ import (
 
 	. "github.com/BeamFoundry/rays-web-security/pkg/config"
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
-
-	"github.com/gofiber/fiber/v3"
 )
 
-type DefaultAppProvider struct {
-	Service
+type DefaultFiberAppProvider struct {
+	Application
 	appsConfig          *FiberAppServerConfig        `@:"Inject"`
-	filters             map[string][]FiberPathFilter `@:"Inject{GroupBy=Server,Default=primary}"`
+	filters             map[string][]FiberPathFilter `@:"Inject{GroupBy=FiberServer,Default=primary}"`
 	logger              Logging                      `@:"Inject"`
-	httpSecurity        map[string][]*HttpSecurity   `@:"Inject{GroupBy=Server,Default=primary}"`
+	fiberHttpSecurity   map[string][]*HttpSecurity   `@:"Inject{GroupBy=FiberServer}"`
 	apps                map[string]*fiber.App
+	globalTxBound       map[string]bool
 	securityMiddlewares Foundry[*FiberSecurityAppHandler] `@:"Inject"`
 	securityFilterChain Optional[SecurityFilterChain]     `@:"Inject"`
 	txManager           Optional[TransactionManager]      `@:"Inject"`
 	lock                sync.Mutex
 }
 
-var _, _ = any(&DefaultAppProvider{}).(Stereotype)
+var _, _ = any(&DefaultFiberAppProvider{}).(Stereotype)
 
-var _ FiberAppProvider = &DefaultAppProvider{}
+var _ FiberAppProvider = &DefaultFiberAppProvider{}
 
-func (this *DefaultAppProvider) provide(name string) *fiber.App {
-	if app, ok := this.apps[name]; ok {
-		return app
-	} else if this.appsConfig.Exists(name) {
-		this.lock.Lock()
-		defer this.lock.Unlock()
-		config := this.appsConfig.Config(name)
-		app := fiber.New(config)
-		this.customize(name, app)
-		this.apps[name] = app
-		this.logger.Debug("AppProvider adding a new app", "name", name)
-		return app
-	}
-	return nil
+// HasApp reports whether a Fiber app has been initialized for the given server name.
+func (this *DefaultFiberAppProvider) HasApp(name string) bool {
+	this.lock.Lock()
+	defer this.lock.Unlock()
+	_, ok := this.apps[name]
+	return ok
 }
 
-// Provide implements [core.FiberAppProvider].
-func (this *DefaultAppProvider) Provide(controllerType reflect.Type) (*fiber.App, Error) {
-	app := this.provide("primary")
+func (this *DefaultFiberAppProvider) hasGlobalTxBinding(controllerType reflect.Type) bool {
+	server := defaultServerName
 	if controllerType != nil {
-		if field := FindFieldForInterface[Server](controllerType); field != nil {
-			if server := GetFieldFirstTag(field, []string{"_", "Name", "Server"}); server != "" {
-				a := this.provide(server)
-				if a == nil {
-					return nil, NewError("InvalidServerName", fmt.Sprintf("Server configuration name %s not defined", server))
-				}
-				app = a
+		if vals, err := DefaultTypeCache.ParseForInterface[Server](controllerType); err == nil {
+			if name := vals.GetOrDefault("Name", ""); name != "" {
+				server = name
 			}
 		}
 	}
+	this.lock.Lock()
+	defer this.lock.Unlock()
+	return this.globalTxBound[server]
+}
+
+func (this *DefaultFiberAppProvider) provide(name string) (*fiber.App, Error) {
+	this.lock.Lock()
+	defer this.lock.Unlock()
+	if app, ok := this.apps[name]; ok {
+		return app, nil
+	}
+	if !this.appsConfig.Exists(name) {
+		return nil, NewError("InvalidServerName", fmt.Sprintf("Server configuration name %s not defined", name))
+	}
+	config := this.appsConfig.Config(name)
+	app := fiber.New(config)
+	txBound, err := this.customize(name, app)
+	if err != nil {
+		return nil, err
+	}
+	this.apps[name] = app
+	if txBound {
+		this.globalTxBound[name] = true
+	}
+	this.logger.Debug("AppProvider adding a new app", "name", name)
 	return app, nil
 }
 
-func (this *DefaultAppProvider) customize(name string, app *fiber.App) {
+// Provide implements [core.FiberAppProvider].
+func (this *DefaultFiberAppProvider) Provide(controllerType reflect.Type) (*fiber.App, Error) {
+	server := defaultServerName
+	if controllerType != nil {
+		vals, err := DefaultTypeCache.ParseForInterface[Server](controllerType)
+		if err != nil {
+			return nil, err
+		}
+		if name := vals.GetOrDefault("Name", ""); name != "" {
+			server = name
+		}
+	}
+	return this.provide(server)
+}
+
+func (this *DefaultFiberAppProvider) customize(name string, app *fiber.App) (bool, Error) {
+	securityServerName := FiberServerPrefix + "." + name
+	chain, hasChain := this.securityFilterChain.Get()
+	var hasSecurity bool
+	if hasChain {
+		var err Error
+		hasSecurity, err = chain.HasHttpSecurity(securityServerName)
+		if err != nil {
+			return false, err
+		}
+	}
 	if pathFilters, ok := this.filters[name]; ok {
 		for _, pathFilter := range pathFilters {
 			var path, method string
@@ -90,7 +128,7 @@ func (this *DefaultAppProvider) customize(name string, app *fiber.App) {
 				}
 			}
 			handlers := this.getInstanceHandlers(reflect.ValueOf(pathFilter))
-			if _, ok := this.httpSecurity[name]; ok {
+			if hasSecurity {
 				handlers = slices.DeleteFunc(handlers, func(handler FiberHandler) bool {
 					var filter *reflect.StructField
 					for field := range reflectType.Elem().Fields() {
@@ -124,25 +162,26 @@ func (this *DefaultAppProvider) customize(name string, app *fiber.App) {
 		}
 	}
 
-	if err := Try(func() {
-		if _, ok := this.httpSecurity[name]; ok {
-			if txMgr, ok := this.txManager.Get(); ok {
-				app.Use(bindTxContextHandler(txMgr))
-			}
-			if chain, ok := this.securityFilterChain.Get(); ok {
-				ctx := context.Background()
-				ctx = context.WithValue(ctx, PrototypeContextProxyType, app)
-				ctx = context.WithValue(ctx, PrototypeContextProxyInstance, name)
-				mdw, err := this.securityMiddlewares.Forge(ctx)
-				this.logger.Debug("Initializing SecurityFilterChain")
-				chain.Initialize(name, mdw)
-				this.logger.Debug("SecurityFilterChain initialized")
-				RaiseNilErr(err)
-			}
+	txBound := false
+	if hasSecurity {
+		if txMgr, ok := this.txManager.Get(); ok {
+			app.Use(bindTxContextHandler(txMgr))
+			txBound = true
 		}
-	}); err != nil {
-		err.Log(slog.LevelWarn)
+		ctx := context.Background()
+		ctx = context.WithValue(ctx, PrototypeContextProxyType, app)
+		ctx = context.WithValue(ctx, PrototypeContextProxyInstance, name)
+		mdw, err := this.securityMiddlewares.Forge(ctx)
+		if err != nil {
+			return false, err
+		}
+		this.logger.Debug("Initializing SecurityFilterChain", "server", securityServerName)
+		if err := chain.Initialize(securityServerName, mdw); err != nil {
+			return false, err
+		}
+		this.logger.Debug("SecurityFilterChain initialized", "server", securityServerName)
 	}
+	return txBound, nil
 }
 
 func bindTxContextHandler(txMgr TransactionManager) fiber.Handler {
@@ -154,7 +193,7 @@ func bindTxContextHandler(txMgr TransactionManager) fiber.Handler {
 	}
 }
 
-func (this *DefaultAppProvider) getInstanceHandlers(instance reflect.Value) []FiberHandler {
+func (this *DefaultFiberAppProvider) getInstanceHandlers(instance reflect.Value) []FiberHandler {
 	handlers := []FiberHandler{}
 	value := instance
 	annotedType := instance.Type()
@@ -173,8 +212,14 @@ func (this *DefaultAppProvider) getInstanceHandlers(instance reflect.Value) []Fi
 	return handlers
 }
 
-func (this *DefaultAppProvider) Run(wg *sync.WaitGroup) {
-	for name, app := range this.apps {
+func (this *DefaultFiberAppProvider) snapshotApps() map[string]*fiber.App {
+	this.lock.Lock()
+	defer this.lock.Unlock()
+	return maps.Clone(this.apps)
+}
+
+func (this *DefaultFiberAppProvider) Run(wg *sync.WaitGroup) {
+	for name, app := range this.snapshotApps() {
 		address := this.appsConfig.Address(name)
 		listener := this.appsConfig.Listener(name)
 		wg.Go(func() {
@@ -186,8 +231,8 @@ func (this *DefaultAppProvider) Run(wg *sync.WaitGroup) {
 	}
 }
 
-func (this *DefaultAppProvider) Shutdown() Error {
-	for _, app := range this.apps {
+func (this *DefaultFiberAppProvider) Shutdown() Error {
+	for _, app := range this.snapshotApps() {
 		err := Try(func() {
 			RaiseNilErr(app.Shutdown())
 		})
@@ -196,10 +241,15 @@ func (this *DefaultAppProvider) Shutdown() Error {
 	return nil
 }
 
-func (this *DefaultAppProvider) PostConstruct() Error {
+func (this *DefaultFiberAppProvider) PostConstruct() Error {
 	this.apps = map[string]*fiber.App{}
+	this.globalTxBound = map[string]bool{}
 	for name := range this.appsConfig.config.servers {
-		this.provide(name)
+		if HasMappedPathFilter(this.filters[name]) || len(this.fiberHttpSecurity[name]) > 0 {
+			if _, err := this.provide(name); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

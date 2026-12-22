@@ -190,10 +190,10 @@ func formatRatio(ratios []float64) string {
 }
 
 func renderExperiment(exp gmeasureExperiment, metric string) bool {
-	impls := []string{"fiber", "rays-factory", "rays-strict", "rays-annotated"}
 	byMethod := map[string]map[string]stats{}
 	var methodOrder []string
 	seenMethod := map[string]bool{}
+	isSecurity := false
 
 	for _, m := range exp.Measurements {
 		if len(m.Durations) == 0 {
@@ -202,6 +202,9 @@ func renderExperiment(exp gmeasureExperiment, metric string) bool {
 		impl, method, ok := strings.Cut(m.Name, "/")
 		if !ok {
 			continue
+		}
+		if impl == "rays-no-security" || impl == "rays-basic-auth" || impl == "rays-basic-auth-noop" {
+			isSecurity = true
 		}
 		if !seenMethod[method] {
 			seenMethod[method] = true
@@ -217,7 +220,115 @@ func renderExperiment(exp gmeasureExperiment, metric string) bool {
 		return false
 	}
 
-	title := fmt.Sprintf("=== %s (%s of per-request batch averages) ===", exp.Name, metric)
+	if isSecurity {
+		renderSecurityExperiment(exp.Name, methodOrder, byMethod, metric)
+		return true
+	}
+
+	renderControllerExperiment(exp.Name, methodOrder, byMethod, metric)
+	return true
+}
+
+func formatSignedDuration(d time.Duration) string {
+	if d < 0 {
+		return "-" + formatDuration(-d)
+	}
+	return "+" + formatDuration(d)
+}
+
+func formatMeanDuration(durations []time.Duration) string {
+	if len(durations) == 0 {
+		return "-"
+	}
+	var sum int64
+	for _, d := range durations {
+		sum += int64(d)
+	}
+	return formatSignedDuration(time.Duration(sum / int64(len(durations))))
+}
+
+func renderSecurityExperiment(name string, methodOrder []string, byMethod map[string]map[string]stats, metric string) {
+	title := fmt.Sprintf("=== %s (%s of per-request batch averages) ===", name, metric)
+	fmt.Println()
+	fmt.Println(title)
+	fmt.Println()
+
+	headers := []string{
+		"Method",
+		"fiber (no-sec)",
+		"rays (no-sec vs fiber)",
+		"rays (noop vs fiber)",
+		"fiber (bcrypt)",
+		"rays (bcrypt vs fiber)",
+		"rays noop / no-sec",
+	}
+	rightAlign := []bool{false, true, true, true, true, true, true}
+
+	var noSecVsFiber []float64
+	var noopVsFiber []float64
+	var noopMinusFiber []time.Duration
+	var noopVsRaysNoSec []float64
+	var noopMinusRaysNoSec []time.Duration
+	var basicVsFiberBasic []float64
+	var rows [][]string
+
+	for _, method := range methodOrder {
+		mStats := byMethod[method]
+		fiberNoSec, fiberNoSecOK := mStats["fiber-no-security"]
+		raysNoSec, raysNoSecOK := mStats["rays-no-security"]
+		raysNoop, raysNoopOK := mStats["rays-basic-auth-noop"]
+		fiberBasic, fiberBasicOK := mStats["fiber-basic-auth"]
+		raysBasic, raysBasicOK := mStats["rays-basic-auth"]
+
+		fiberNoSecCell := "-"
+		if fiberNoSecOK {
+			fiberNoSecCell = formatDuration(fiberNoSec.value(metric))
+		}
+		fiberBasicCell := "-"
+		if fiberBasicOK {
+			fiberBasicCell = formatDuration(fiberBasic.value(metric))
+		}
+
+		rows = append(rows, []string{
+			method,
+			fiberNoSecCell,
+			formatCell(raysNoSec, raysNoSecOK, fiberNoSec, fiberNoSecOK, metric),
+			formatCell(raysNoop, raysNoopOK, fiberNoSec, fiberNoSecOK, metric),
+			fiberBasicCell,
+			formatCell(raysBasic, raysBasicOK, fiberBasic, fiberBasicOK, metric),
+			formatSpeedup(raysNoSec, raysNoSecOK, raysNoop, raysNoopOK, metric),
+		})
+
+		if fiberNoSecOK && raysNoSecOK && fiberNoSec.value(metric) > 0 && raysNoSec.value(metric) > 0 {
+			noSecVsFiber = append(noSecVsFiber, float64(raysNoSec.value(metric))/float64(fiberNoSec.value(metric)))
+		}
+		if fiberNoSecOK && raysNoopOK && fiberNoSec.value(metric) > 0 && raysNoop.value(metric) > 0 {
+			noopVsFiber = append(noopVsFiber, float64(raysNoop.value(metric))/float64(fiberNoSec.value(metric)))
+			noopMinusFiber = append(noopMinusFiber, raysNoop.value(metric)-fiberNoSec.value(metric))
+		}
+		if raysNoSecOK && raysNoopOK && raysNoSec.value(metric) > 0 && raysNoop.value(metric) > 0 {
+			noopVsRaysNoSec = append(noopVsRaysNoSec, float64(raysNoop.value(metric))/float64(raysNoSec.value(metric)))
+			noopMinusRaysNoSec = append(noopMinusRaysNoSec, raysNoop.value(metric)-raysNoSec.value(metric))
+		}
+		if fiberBasicOK && raysBasicOK && fiberBasic.value(metric) > 0 && raysBasic.value(metric) > 0 {
+			basicVsFiberBasic = append(basicVsFiberBasic, float64(raysBasic.value(metric))/float64(fiberBasic.value(metric)))
+		}
+	}
+
+	printTable(headers, rows, rightAlign)
+
+	fmt.Println()
+	fmt.Println("Summary (geometric mean overhead):")
+	fmt.Printf("  %-20s vs %-18s: %s\n", "rays-no-security", "fiber-no-security", formatRatio(noSecVsFiber))
+	fmt.Printf("  %-20s vs %-18s: %s (avg %s)\n", "rays-basic-auth-noop", "fiber-no-security", formatRatio(noopVsFiber), formatMeanDuration(noopMinusFiber))
+	fmt.Printf("  %-20s /  %-18s: %s (avg %s)\n", "rays-basic-auth-noop", "rays-no-security", formatRatio(noopVsRaysNoSec), formatMeanDuration(noopMinusRaysNoSec))
+	fmt.Printf("  %-20s vs %-18s: %s\n", "rays-basic-auth", "fiber-basic-auth", formatRatio(basicVsFiberBasic))
+}
+
+func renderControllerExperiment(name string, methodOrder []string, byMethod map[string]map[string]stats, metric string) {
+	impls := []string{"fiber", "rays-factory", "rays-strict", "rays-annotated"}
+
+	title := fmt.Sprintf("=== %s (%s of per-request batch averages) ===", name, metric)
 	fmt.Println()
 	fmt.Println(title)
 	fmt.Println()
@@ -302,7 +413,6 @@ func renderExperiment(exp gmeasureExperiment, metric string) bool {
 		fmt.Printf("  annotated duration / factory duration (fiber/fasthttp methods): %.2fx\n",
 			geoMean(factoryVsAnnotated))
 	}
-	return true
 }
 
 func main() {

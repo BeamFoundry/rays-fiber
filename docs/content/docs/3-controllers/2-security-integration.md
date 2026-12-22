@@ -11,12 +11,12 @@ Rays Fiber is designed to deeply integrate with the **Rays Web Security** framew
 
 By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server.
 
-To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `Server` struct tag:
+To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `FiberServer` struct tag:
 
 ```go
 func (this *SecurityConfig) AdminHttpSecurity(
     server struct {
-        Server `Name:"admin-api"` // Secures the admin-api server
+        FiberServer `Name:"admin-api"` // Secures the admin-api server
     },
 ) *HttpSecurity {
     return (&HttpSecurityBuilder{}).

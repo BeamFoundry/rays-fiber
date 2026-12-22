@@ -25,7 +25,17 @@ test: fmt
 
 .PHONY: benchmark
 benchmark:
+	ginkgo run --label-filter=benchmark --json-report="$(BENCH_REPORT)" ./internal/controllers ./internal/security
+	@$(MAKE) --no-print-directory benchmark-report
+
+.PHONY: benchmark-controllers
+benchmark-controllers:
 	ginkgo run --label-filter=benchmark --json-report="$(BENCH_REPORT)" ./internal/controllers
+	@$(MAKE) --no-print-directory benchmark-report
+
+.PHONY: benchmark-security
+benchmark-security:
+	ginkgo run --label-filter=benchmark --json-report="$(BENCH_REPORT)" ./internal/security
 	@$(MAKE) --no-print-directory benchmark-report
 
 .PHONY: benchmark-report
