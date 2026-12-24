@@ -12,7 +12,7 @@ require (
 	github.com/gofiber/utils v1.2.0
 	github.com/onsi/ginkgo/v2 v2.39.1
 	github.com/onsi/gomega v1.47.1
-	github.com/valyala/fasthttp v1.81.0
+	github.com/valyala/fasthttp v1.84.0
 )
 
 require (
@@ -28,11 +28,11 @@ require (
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/pprof v0.0.0-20261211224611-a146631e369a // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/molecule-man/go-brrr v1.3.1 // indirect
+	github.com/molecule-man/go-brrr v1.3.2-0.20261101111244-7f3bd1ff320b // indirect
 	github.com/philhofer/fwd v1.2.1 // indirect
 	github.com/timandy/routine v1.1.6 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
