@@ -431,7 +431,7 @@ rays:
         address: ":9090" # Internal Admin API
 ```
 
-*Remember: To mount a Controller to this new server, embed the `core.Server` marker with the tag `Name:"admin-api"` in your controller struct (see the Controllers documentation).*
+*Remember: To mount a Controller to this new server, embed the `FiberServer` marker from `github.com/BeamFoundry/rays-fiber/pkg/core` with the tag `Name:"admin-api"` in your controller struct (see the Controllers documentation).*
 
 ---
 
@@ -475,7 +475,7 @@ func (this *MyCustomFiberConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
 
 Internally, the `fiber.App` instance is managed as a `BeamRunner` component.
 
-This means that you never need to manually call `app.Listen()` or handle operating system signals to gracefully shut down the web server. When you execute `ctx.Run()` in your `main.go`, the Rays IoC container starts every *active* configured listener — that is, any configured server that has at least one active controller, a path-mapped `FiberPathFilter` (with a `RequestMapping` path), or a `FiberServer`-annotated `HttpSecurity` bean (configured servers with none of these, such as those with only global unmapped filters and an unannotated primary policy, are omitted) — and upon receiving an interrupt signal, safely tears them down adhering to the `shutdownTimeout` configuration. When `shutdownTimeout` expires with requests still in flight, `Shutdown()` returns a `ShutdownError` wrapping `context.DeadlineExceeded`, and remaining shutdown hooks still proceed (so in-flight handlers may be interrupted); set a negative `shutdownTimeout` (e.g., `-1s`) to opt into an unbounded drain. At startup, each activated server logs `"AppProvider adding a new app"` at debug level and prints Fiber's startup banner unless `DisableStartupMessage` is set.
+This means that you never need to manually call `app.Listen()` or handle operating system signals to gracefully shut down the web server. When you execute `ctx.Run()` in your `main.go`, the Rays IoC container starts every *active* configured listener — that is, any configured server that has at least one active controller, a path-mapped `FiberPathFilter` (with a `RequestMapping` path), or a `FiberServer`-annotated `HttpSecurity` bean (configured servers with none of these, such as those with only global unmapped filters and an unannotated primary policy, are omitted) — and upon receiving an interrupt signal, safely tears them down adhering to the `shutdownTimeout` configuration. When `shutdownTimeout` expires with requests still in flight, `Shutdown()` returns a `ShutdownError` wrapping `context.DeadlineExceeded` (unless a shutdown hook panicked on that server, in which case the fallback drain error is logged and the original `PanicError` is returned), and remaining shutdown hooks still proceed (so in-flight handlers may be interrupted); set a negative `shutdownTimeout` (e.g., `-1s`) to opt into an unbounded drain. Note that `shutdownTimeout` bounds only connection draining — Fiber runs `OnPreShutdown` hooks synchronously before draining and `OnPostShutdown` hooks afterward without binding either phase to that timeout, so a blocking hook can keep `Shutdown()` blocked past `shutdownTimeout`. At startup, each activated server logs `"AppProvider adding a new app"` at debug level and prints Fiber's startup banner unless `DisableStartupMessage` is set.
 
 
 ## Declarative Middlewares
