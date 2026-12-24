@@ -107,8 +107,8 @@ func (s *errorHandlerScope) lookupDownstreamHandler(err error) (fiber.ErrorHandl
 }
 
 type FiberControllerConfig struct {
-	provider  *DefaultAppProvider `@:"Inject"`
-	logger    Logging             `@:"Inject"`
+	provider  *DefaultFiberAppProvider `@:"Inject"`
+	logger    Logging                  `@:"Inject"`
 	container InitializingContext
 	parent    Beam
 	// apps      map[string]*fiber.App `@:"Inject"`
@@ -595,7 +595,7 @@ func (this *FiberControllerConfig) PostConstruct() Error {
 		}
 
 		routeHandlers := toAny(preTxHandlers)
-		if txMgr, ok := this.provider.txManager.Get(); ok {
+		if txMgr, ok := this.provider.txManager.Get(); ok && (len(preTxHandlers) > 0 || !this.provider.hasGlobalTxBinding(this.parent.Type())) {
 			routeHandlers = append(routeHandlers, bindTxContextHandler(txMgr))
 		}
 		routeHandlers = append(routeHandlers, toAny(postTxHandlers)...)
