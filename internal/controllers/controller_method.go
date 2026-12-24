@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"reflect"
 
+	"github.com/gofiber/fiber/v3"
+
 	. "github.com/BeamFoundry/rays/pkg/lang"
 	"github.com/valyala/fasthttp"
-
-	"github.com/gofiber/fiber/v3"
 )
 
 type fiberMethodFunc struct {

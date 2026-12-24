@@ -149,15 +149,40 @@ func (this *UserController) CreateUser(
 
 Rays Fiber supports running multiple web servers simultaneously (e.g., a "primary" public API and a "secondary" internal admin API).
 
-By default, all `FiberController` components are mounted to the `"primary"` server. If you want a controller to mount to a different server, simply embed the `Server` marker interface (from `github.com/BeamFoundry/rays/pkg/core`) into your struct and provide the target server's name via a struct tag:
+By default, all `FiberController` components are mounted to the `"primary"` server. If you want a controller to mount to a different server, simply embed the `FiberServer` marker interface (from `github.com/BeamFoundry/rays-fiber/pkg/core`) into your struct and provide the target server's name via a struct tag:
 
 ```go
 type AdminController struct {
     FiberController
-    Server          `Name:"admin-api"`   // Binds this controller to the "admin-api" server
+    FiberServer     `Name:"admin-api"`   // Binds this controller to the "admin-api" server
     RequestMapping  `Path:"/internal/admin"`
 }
 ```
+
+### Supported Controller Methods & Benchmarks
+
+A `FiberController` supports every handler signature accepted by Fiber v3 in two patterns:
+
+1. **Annotated Direct Methods** — first parameter is an anonymous `struct{ RequestMapping ... }`, followed directly by the handler parameters (concise default, ~170–180 ns dispatch overhead for canonical handlers).
+2. **Annotated Factory Methods** — take **only** the anonymous `struct{ RequestMapping ... }` and return the handler function (`fiber.Handler`, `http.Handler`, `fasthttp.RequestHandler`, etc.), invoked once at startup for **zero request-time reflection**.
+
+| Handler Family | Direct Signature Example | Factory Signature Example |
+| :--- | :--- | :--- |
+| **Canonical (`fiber.Ctx`)** | `(_ struct{...}, ctx fiber.Ctx) error` / void | `(_ struct{...}) fiber.Handler` / `func(fiber.Ctx)` |
+| **Express (`fiber.Req`, `fiber.Res`)** | `(_ struct{...}, req fiber.Req, res fiber.Res[, next]) [error]` (10 variants) | `(_ struct{...}) func(fiber.Req, fiber.Res[, next]) [error]` |
+| **Standard Library (`net/http`)** | `(_ struct{...}, w http.ResponseWriter, r *http.Request)` | `(_ struct{...}) func(http.ResponseWriter, *http.Request)` / `http.HandlerFunc` / `http.Handler` |
+| **`fasthttp`** | `(_ struct{...}, ctx *fasthttp.RequestCtx) [error]` | `(_ struct{...}) fasthttp.RequestHandler` / `func(*fasthttp.RequestCtx) [error]` |
+
+Selected median results (`go1.27.2`, Intel Core i9-13900HX, single-core `req/s` = `1 / median`, run via `make benchmark`):
+
+| Workload (`canonical`) | `fiber` (no-sec) | `rays-factory` | `rays-annotated` | `rays (basic-auth noop)` | `fiber` / `rays` (bcrypt cost 4) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Plain String** (`"Hello, World!"`) | 111ns (9.01M/s) | 114ns (8.77M/s) | 280ns (3.57M/s) | 1.04µs (959.7k/s) / 782ns (1.28M/s)* | 631.33µs / 632.02µs (1.6k/s) |
+| **Simple JSON** (`{"message":"hello","status":200}`) | 300ns (3.33M/s) | 306ns (3.27M/s) | 479ns (2.09M/s) | 1.23µs (812.3k/s) / 1.04µs (956.9k/s)* | 630.94µs / 631.68µs (1.6k/s) |
+
+\* Direct / factory variants respectively. Across these cases, stateless BasicAuth (`NoOpPasswordEncoder`) adds **~668–762 ns/req** on top of `rays-no-security` (avg **+715 ns** plain string / **+745 ns** JSON) and **~668–931 ns/req** vs. each variant's plain Fiber baseline (avg **+799 ns** plain string / **+830 ns** JSON).
+
+See the full [Controller Methods](https://rays.bfdy.dev/rays-fiber/docs/3-controllers/3-controller-methods/) and [Benchmarks & Overhead](https://rays.bfdy.dev/rays-fiber/docs/3-controllers/4-benchmarks/) documentation for every signature and the complete benchmark tables.
 
 ## Global and Path Filters
 
@@ -217,12 +242,12 @@ type PostMetricsFilter struct {
 
 ### Multi-Server Support
 
-Just like Controllers, `FiberPathFilter` components apply to the `"primary"` server by default. You can easily bind them to secondary servers using the `Server` marker interface:
+Just like Controllers, `FiberPathFilter` components apply to the `"primary"` server by default. You can easily bind them to secondary servers using the `FiberServer` marker interface:
 
 ```go
 type AdminGlobalFilter struct {
     FiberPathFilter
-    Server `Name:"admin-api"` // Bind globally to the admin server
+    FiberServer `Name:"admin-api"` // Bind globally to the admin server
 
     Logger
 }
@@ -234,14 +259,14 @@ Rays Fiber is designed to deeply integrate with the **Rays Web Security** framew
 
 ### Binding `HttpSecurity` to Servers
 
-By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server.
+By default, an `HttpSecurity` beam returned by your configuration targets the `"primary"` server when `rays-fiber` is the only registered security engine. When the application registers more than one security engine, add an untagged `FiberServer` argument to the primary policy so it binds explicitly to `rays.fiber.primary`; without it, container initialization fails with `AmbiguousSecurityServer`.
 
-To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `Server` struct tag:
+To bind an `HttpSecurity` object to a secondary server (e.g., `"admin-api"`), you supply an anonymous struct as the *first argument* to your configuration method, applying the `FiberServer` struct tag:
 
 ```go
 func (this *SecurityConfig) AdminHttpSecurity(
     server struct {
-        Server `Name:"admin-api"` // Secures the admin-api server
+        FiberServer `Name:"admin-api"` // Secures the admin-api server
     },
 ) *HttpSecurity {
     return (&HttpSecurityBuilder{}).
@@ -406,7 +431,7 @@ rays:
         address: ":9090" # Internal Admin API
 ```
 
-*Remember: To mount a Controller to this new server, embed the `core.Server` marker with the tag `Name:"admin-api"` in your controller struct (see the Controllers documentation).*
+*Remember: To mount a Controller to this new server, embed the `FiberServer` marker from `github.com/BeamFoundry/rays-fiber/pkg/core` with the tag `Name:"admin-api"` in your controller struct (see the Controllers documentation).*
 
 ---
 
@@ -427,7 +452,7 @@ import (
 
 type MyCustomFiberConfig struct {
     Component
-    // Server `Name:"admin-api"` // Optional: Use this to apply configs to a specific server
+    // FiberServer `Name:"admin-api"` // Optional: Use this to apply configs to a specific server
 }
 
 // Intercepts the fiber.Config before the App is instantiated
@@ -450,7 +475,14 @@ func (this *MyCustomFiberConfig) FiberListenConfig(cfg *fiber.ListenConfig) {
 
 Internally, the `fiber.App` instance is managed as a `BeamRunner` component.
 
-This means that you never need to manually call `app.Listen()` or handle operating system signals to gracefully shut down the web server. When you execute `ctx.Run()` in your `main.go`, the Rays IoC container automatically spins up all configured listeners, and upon receiving an interrupt signal, safely tears them down adhering to the `shutdownTimeout` configuration.
+This means that you never need to manually call `app.Listen()` or handle operating system signals to gracefully shut down the web server. When you execute `ctx.Run()` in your `main.go`, the Rays IoC container starts every *active* configured listener — that is, any configured server that has at least one active controller, a path-mapped `FiberPathFilter` (with a `RequestMapping` path), or a `FiberServer`-annotated `HttpSecurity` bean (configured servers with none of these, such as those with only global unmapped filters and an unannotated primary policy, are omitted). At startup, each activated server logs `"AppProvider adding a new app"` at debug level and prints Fiber's startup banner unless `DisableStartupMessage` is set.
+
+Upon receiving an interrupt signal, `DefaultFiberAppProvider.Shutdown()` tears down all initialized servers honoring each server's effective `shutdownTimeout`:
+
+- **Drain deadline vs. hooks:** `shutdownTimeout` starts *before* `OnPreShutdown` runs, and neither `OnPreShutdown` nor `OnPostShutdown` is interrupted by that context. Time spent in `OnPreShutdown` consumes the drain budget, and a blocking hook can keep `Shutdown()` blocked past `shutdownTimeout`. Set a negative `shutdownTimeout` (e.g., `-1s`) to opt into an unbounded drain.
+- **Expiration:** When the drain deadline expires with requests still in flight, `Shutdown()` returns a `ShutdownError` wrapping `context.DeadlineExceeded`, and remaining container shutdown hooks continue (so in-flight handlers may be interrupted).
+- **Hook panics:** If an `OnPreShutdown` hook panics on a server, later pre-shutdown hooks and all post-shutdown hooks for that server are skipped; the fallback drains its underlying `fasthttp` server directly without hooks (logging any fallback drain error) while retaining the `PanicError`.
+- **Multiple servers:** `Shutdown()` attempts to stop every initialized server and returns the *first* error encountered across servers; any later server's error (including a `PanicError`) is logged rather than replacing that first error.
 
 
 ## Declarative Middlewares

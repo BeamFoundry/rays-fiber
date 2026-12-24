@@ -30,6 +30,7 @@ type FiberSecurityAppHandler struct {
 	csrfSkipper      func(SecurityHandler) bool
 	sessionSkipper   func(SecurityHandler) bool
 	sessionExtractor *extractors.Extractor
+	secCtxHolder     SecurityContextHolder
 
 	instance string
 	app      *fiber.App
@@ -50,10 +51,12 @@ var _, _ = any(&FiberSecurityAppHandler{}).(Stereotype)
 func (this *FiberSecurityAppHandler) WithContext(ctx context.Context) Error {
 	if proxy := ctx.Value(PrototypeContextProxyType); proxy != nil {
 		app, ok := proxy.(*fiber.App)
-		if !ok || this.securityContextHolder.IsEmpty() {
+		holder, hasHolder := this.securityContextHolder.Get()
+		if !ok || !hasHolder {
 			return NewError("SecurityStateError", "Unable to use securityContextHolder, HttpSecurity will not be enabled")
 		}
 		this.app = app
+		this.secCtxHolder = holder
 		this.FiberSecurityRouter = FiberSecurityRouter{}.New(this.app)
 		if instance, ok := ctx.Value(PrototypeContextProxyInstance).(string); ok {
 			this.logger.Debug("FiberSecurityAppHandler", "instance", instance)
@@ -69,8 +72,7 @@ func (this *FiberSecurityAppHandler) EnableCsrf(skipper func(SecurityHandler) bo
 	this.csrfSkipper = skipper
 	this.app.Use(this.Csrf.Handler())
 	this.app.Use(func(c fiber.Ctx) error {
-		if !this.CsrfNext()(c) {
-			token := csrf.TokenFromContext(c)
+		if token := csrf.TokenFromContext(c); token != "" {
 			fiber.Locals(c, "Csrf", token)
 		}
 		return c.Next()
@@ -109,10 +111,8 @@ func (this *FiberSecurityAppHandler) HasSession(handler SecurityHandler) bool {
 
 // PostAuthorizationFilterHook implements [core.SecurityAppHandler].
 func (this *FiberSecurityAppHandler) PostAuthorizationFilter(handler SecurityHandler) {
-	if h, ok := handler.(*FiberSecurityHandler); ok {
-		if c, ok := this.securityContextHolder.Get(); ok {
-			fiber.Locals(h.ctx, "httpPolicy", c.GetContext().GetHTTPPolicyDebugValue())
-		}
+	if h, ok := handler.(*FiberSecurityHandler); ok && this.secCtxHolder != nil {
+		fiber.Locals(h.ctx, "httpPolicy", this.secCtxHolder.GetContext().GetHTTPPolicyDebugValue())
 	}
 }
 

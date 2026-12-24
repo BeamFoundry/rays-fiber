@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"reflect"
 	"time"
 
 	. "github.com/BeamFoundry/rays-fiber/pkg/core"
@@ -114,6 +115,10 @@ func (this *FiberServersConfigurationProperties) Listener(name string) fiber.Lis
 	return this.servers[name].listener.Config()
 }
 
+func (this *FiberServersConfigurationProperties) ShutdownTimeout(name string) time.Duration {
+	return this.servers[name].listener.shutdownTimeout
+}
+
 var _, _ = any(&FiberServersConfigurationProperties{}).(Stereotype)
 
 type errorHandlerLocalKey struct{}
@@ -121,8 +126,8 @@ type errorHandlerLocalKey struct{}
 type FiberAppServerConfig struct {
 	Component
 	config             *FiberServersConfigurationProperties `@:"Inject"`
-	configCustomizer   map[string][]FiberConfig             `@:"Inject{GroupBy=Server,Default=primary}"`
-	listenerCustomizer map[string][]FiberListenConfig       `@:"Inject{GroupBy=Server,Default=primary}"`
+	configCustomizer   map[string][]FiberConfig             `@:"Inject{GroupBy=FiberServer,Default=primary}"`
+	listenerCustomizer map[string][]FiberListenConfig       `@:"Inject{GroupBy=FiberServer,Default=primary}"`
 }
 
 func (this *FiberAppServerConfig) Exists(name string) bool {
@@ -131,6 +136,24 @@ func (this *FiberAppServerConfig) Exists(name string) bool {
 
 func (this *FiberAppServerConfig) Address(name string) string {
 	return this.config.Address(name)
+}
+
+func (this *FiberAppServerConfig) ShutdownTimeout(name string) time.Duration {
+	return this.config.ShutdownTimeout(name)
+}
+
+func (this *FiberAppServerConfig) PostConstruct() Error {
+	for _, cfg := range this.configCustomizer[defaultServerName] {
+		if err := validateNoLegacyServerAnnotation(reflect.TypeOf(cfg), "FiberConfig"); err != nil {
+			return err
+		}
+	}
+	for _, ln := range this.listenerCustomizer[defaultServerName] {
+		if err := validateNoLegacyServerAnnotation(reflect.TypeOf(ln), "FiberListenConfig"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (this *FiberAppServerConfig) Config(name string) fiber.Config {

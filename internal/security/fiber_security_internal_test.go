@@ -1,10 +1,10 @@
 package security
 
 import (
-	"crypto/tls"
 	"net/http"
 
 	"github.com/gofiber/fiber/v3"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/valyala/fasthttp"
@@ -12,25 +12,41 @@ import (
 
 var _ = Describe("FiberSecurityHandler TLS", func() {
 	It("returns TLSConnectionState correctly", func() {
-		// 1. When req has TLS
-		tlsState := &tls.ConnectionState{ServerName: "example.com"}
-		handler := &FiberSecurityHandler{
-			req: &http.Request{TLS: tlsState},
-		}
-		Expect(handler.TLSConnectionState()).To(Equal(tlsState))
-
-		// 2. When req has no TLS but ctx.RequestCtx() exists
+		// 1. When ctx.RequestCtx() exists (non-TLS connection)
 		app := fiber.New()
 		ctx := app.AcquireCtx(&fasthttp.RequestCtx{})
 		defer app.ReleaseCtx(ctx)
 
-		handler2 := &FiberSecurityHandler{
-			ctx: ctx,
-		}
-		Expect(handler2.TLSConnectionState()).To(BeNil())
+		handler := FiberSecurityHandler{}.New(ctx)
+		Expect(handler.TLSConnectionState()).To(BeNil())
 
-		// 3. When req is nil and ctx is zero-value
-		handler3 := &FiberSecurityHandler{}
-		Expect(handler3.TLSConnectionState()).To(BeNil())
+		// 2. When ctx is nil
+		handlerNil := &FiberSecurityHandler{}
+		Expect(handlerNil.TLSConnectionState()).To(BeNil())
+	})
+
+	It("reads present, empty, and missing cookies directly from fasthttp", func() {
+		app := fiber.New()
+		fctx := &fasthttp.RequestCtx{}
+		fctx.Request.Header.SetCookie("token", "abc123")
+		fctx.Request.Header.SetCookie("empty", "")
+		ctx := app.AcquireCtx(fctx)
+		defer app.ReleaseCtx(ctx)
+
+		handler := FiberSecurityHandler{}.New(ctx)
+
+		c, err := handler.Cookie("token")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(c.Name).To(Equal("token"))
+		Expect(c.Value).To(Equal("abc123"))
+
+		emptyCookie, err := handler.Cookie("empty")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(emptyCookie.Name).To(Equal("empty"))
+		Expect(emptyCookie.Value).To(BeEmpty())
+
+		missing, err := handler.Cookie("missing")
+		Expect(err).To(MatchError(http.ErrNoCookie))
+		Expect(missing).To(BeNil())
 	})
 })

@@ -220,7 +220,7 @@ func (this *TestControllerConfiguration) Path() *BeamWithValue {
 
 type TestController struct {
 	Controller
-	Server         `Name:"primary"`
+	FiberServer    `Name:"primary"`
 	RequestMapping `Path:"/testing"`
 	TestGroupMiddleware
 	TestFilterGroup
@@ -760,7 +760,7 @@ type TestNoMethodController struct {
 
 type TestInvalidController struct {
 	Controller
-	Server         `_:"invalid"`
+	FiberServer    `_:"invalid"`
 	RequestMapping `Path:"/invalid"`
 }
 
