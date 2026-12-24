@@ -3,10 +3,12 @@ package controllers_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -493,21 +495,33 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		Eventually(apiAddrCh).Should(Receive(&apiBase))
 		Eventually(adminAddrCh).Should(Receive(&adminBase))
 
-		checkOK := func(base string) bool {
-			req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/ok", http.NoBody)
+		getOK := func(base string) (int, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, base+"/ok", http.NoBody)
 			if reqErr != nil {
-				return false
+				return 0, fmt.Errorf("build request for %s: %w", base, reqErr)
 			}
 			req.Close = true
 			resp, doErr := http.DefaultClient.Do(req)
-			if doErr != nil {
-				return false
+			status := 0
+			if resp != nil {
+				status = resp.StatusCode
+				Expect(resp.Body.Close()).To(Succeed())
 			}
-			Expect(resp.Body.Close()).To(Succeed())
-			return resp.StatusCode == http.StatusOK
+			if doErr != nil {
+				return status, fmt.Errorf("probe %s: %w", base, doErr)
+			}
+			return status, nil
 		}
-		Eventually(func() bool { return checkOK(apiBase) }).Should(BeTrue())
-		Eventually(func() bool { return checkOK(adminBase) }).Should(BeTrue())
+		Eventually(func() bool {
+			status, okErr := getOK(apiBase)
+			return okErr == nil && status == http.StatusOK
+		}).Should(BeTrue())
+		Eventually(func() bool {
+			status, okErr := getOK(adminBase)
+			return okErr == nil && status == http.StatusOK
+		}).Should(BeTrue())
 
 		// Hold an in-flight request on the panicking app so fallback drain also hits the deadline.
 		go func() {
@@ -529,8 +543,10 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		Expect(time.Since(start)).To(BeNumerically("<", 500*time.Millisecond))
 		Expect(apiHookCalled).To(Equal(1))
 		Expect(adminHookCalled).To(Equal(1))
-		Expect(checkOK(apiBase)).To(BeFalse())
-		Expect(checkOK(adminBase)).To(BeFalse())
+		_, apiErr := getOK(apiBase)
+		Expect(errors.Is(apiErr, syscall.ECONNREFUSED)).To(BeTrue())
+		_, adminErr := getOK(adminBase)
+		Expect(errors.Is(adminErr, syscall.ECONNREFUSED)).To(BeTrue())
 		wg.Wait()
 	})
 })
