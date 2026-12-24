@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -544,9 +543,9 @@ var _ = Describe("DefaultFiberAppProvider", func() {
 		Expect(apiHookCalled).To(Equal(1))
 		Expect(adminHookCalled).To(Equal(1))
 		_, apiErr := getOK(apiBase)
-		Expect(errors.Is(apiErr, syscall.ECONNREFUSED)).To(BeTrue())
+		Expect(isConnRefused(apiErr)).To(BeTrue())
 		_, adminErr := getOK(adminBase)
-		Expect(errors.Is(adminErr, syscall.ECONNREFUSED)).To(BeTrue())
+		Expect(isConnRefused(adminErr)).To(BeTrue())
 		wg.Wait()
 	})
 })
