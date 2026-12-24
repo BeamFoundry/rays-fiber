@@ -94,12 +94,12 @@ func (this *UserController) CreateUser(
 
 Rays Fiber supports running multiple web servers simultaneously (e.g., a "primary" public API and a "secondary" internal admin API).
 
-By default, all `FiberController` components are mounted to the `"primary"` server. If you want a controller to mount to a different server, simply embed the `Server` marker interface (from `github.com/BeamFoundry/rays/pkg/core`) into your struct and provide the target server's name via a struct tag:
+By default, all `FiberController` components are mounted to the `"primary"` server. If you want a controller to mount to a different server, simply embed the `FiberServer` marker interface (from `github.com/BeamFoundry/rays-fiber/pkg/core`) into your struct and provide the target server's name via a struct tag:
 
 ```go
 type AdminController struct {
     FiberController
-    Server          `Name:"admin-api"`   // Binds this controller to the "admin-api" server
+    FiberServer     `Name:"admin-api"`   // Binds this controller to the "admin-api" server
     RequestMapping  `Path:"/internal/admin"`
 }
 ```
@@ -170,4 +170,4 @@ appProvider := GetBeamScopedInstance[FiberAppProvider]()
 app, err := appProvider.Provide(reflect.TypeFor[*AdminController]())
 ```
 
-`Provide` inspects the controller type's `Server` annotation (if present) and returns the corresponding `*fiber.App`, defaulting to the `"primary"` server when no `Server` annotation is declared. If the annotated server name is not configured, it returns an `InvalidServerName` error.
+`Provide` inspects the controller type's `FiberServer` (or `Server`) annotation (if present) and returns the corresponding `*fiber.App`, defaulting to the `"primary"` server when no annotation is declared. If the annotated server name is not configured, it returns an `InvalidServerName` error.

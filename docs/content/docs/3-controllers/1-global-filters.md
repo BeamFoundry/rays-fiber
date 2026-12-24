@@ -61,12 +61,12 @@ type PostMetricsFilter struct {
 
 ## Multi-Server Support
 
-Just like Controllers, `FiberPathFilter` components apply to the `"primary"` server by default. You can easily bind them to secondary servers using the `Server` marker interface:
+Just like Controllers, `FiberPathFilter` components apply to the `"primary"` server by default. You can easily bind them to secondary servers using the `FiberServer` marker interface:
 
 ```go
 type AdminGlobalFilter struct {
     FiberPathFilter
-    Server `Name:"admin-api"` // Bind globally to the admin server
+    FiberServer `Name:"admin-api"` // Bind globally to the admin server
 
     Logger
 }

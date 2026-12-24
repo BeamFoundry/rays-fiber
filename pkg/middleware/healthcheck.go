@@ -67,8 +67,9 @@ type HealthCheckResponseFormat struct {
 var _, _ = any(&FiberMwConfig[healthCheckConfig]{}).(Stereotype)
 
 func (this *healthCheckConfig) Config() healthcheck.Config {
-	config := healthcheck.Config{}
-	config.ResponseFormat = healthcheck.ResponseFormat(this.healthcheck.format.Ordinal())
+	config := healthcheck.Config{
+		ResponseFormat: healthcheck.ResponseFormat(this.healthcheck.format.Ordinal()),
+	}
 	return config
 }
 

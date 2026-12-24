@@ -2,19 +2,17 @@ package security
 
 import (
 	"crypto/tls"
-	"fmt"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/session"
 
 	. "github.com/BeamFoundry/rays/pkg/lang"
 	"github.com/valyala/fasthttp"
 
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
-
-	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/adaptor"
-	"github.com/gofiber/fiber/v3/middleware/session"
 )
 
 // FiberSameSite offers a http.SameSite (int) to Fiber's Cookie SameSite (string) conversion
@@ -36,16 +34,16 @@ type FiberSameSite struct {
 //
 //nolint:gocritic // constructor
 func (this FiberSameSite) Convert(samesite http.SameSite) string {
-	value := "disabled"
 	switch samesite {
-	case http.SameSiteLaxMode, http.SameSiteStrictMode, http.SameSiteNoneMode:
-		cookie := Enum[FiberSameSite]{}
-		//nolint:errcheck // not needed
-		_ = cookie.UnmarshalText(fmt.Appendf(nil, "%d", samesite))
-		value = cookie.String()
+	case http.SameSiteLaxMode:
+		return "Lax"
+	case http.SameSiteStrictMode:
+		return "Strict"
+	case http.SameSiteNoneMode:
+		return "None"
 	default:
+		return "disabled"
 	}
-	return value
 }
 
 type FiberSecurityRouter struct {
@@ -88,7 +86,6 @@ var _ SecurityRouter = &FiberSecurityRouter{}
 // Fiber implementation of rays-web-security/core.HTTPHandler.
 type FiberSecurityHandler struct {
 	ctx fiber.Ctx
-	req *http.Request
 }
 
 var _ SecurityHandler = &FiberSecurityHandler{}
@@ -98,18 +95,11 @@ var _ TLSConnectionHandler = &FiberSecurityHandler{}
 // FiberSecurityHandler constructor. It needs a fiber.Ctx.
 func (this FiberSecurityHandler) New(ctx fiber.Ctx) *FiberSecurityHandler {
 	this.ctx = ctx
-	//nolint:errcheck // Later
-	// TODO : Need to log/handle this one.
-	req, _ := adaptor.ConvertRequest(ctx, true)
-	this.req = req
 	return &this
 }
 
 // TLSConnectionState implements [core.TLSConnectionHandler].
 func (this *FiberSecurityHandler) TLSConnectionState() *tls.ConnectionState {
-	if this.req != nil && this.req.TLS != nil {
-		return this.req.TLS
-	}
 	if this.ctx != nil && this.ctx.RequestCtx() != nil {
 		return this.ctx.RequestCtx().TLSConnectionState()
 	}
@@ -118,11 +108,14 @@ func (this *FiberSecurityHandler) TLSConnectionState() *tls.ConnectionState {
 
 // Cookie implements rays-web-security/core.HTTPHandler.Cookie(string)
 func (this *FiberSecurityHandler) Cookie(name string) (*http.Cookie, error) {
-	c, err := this.req.Cookie(name)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+	if raw := this.ctx.Request().Header.Cookie(name); raw != nil {
+		//nolint:gosec // Incoming request cookie carries only Name and Value; security attributes apply to Set-Cookie responses
+		return &http.Cookie{
+			Name:  name,
+			Value: string(raw),
+		}, nil
 	}
-	return c, nil
+	return nil, http.ErrNoCookie
 }
 
 // FormValue implements rays-web-security/core.HTTPHandler.FormValue(string)

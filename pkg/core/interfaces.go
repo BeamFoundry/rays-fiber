@@ -9,6 +9,26 @@ import (
 	. "github.com/BeamFoundry/rays/pkg/lang"
 )
 
+// FiberServer is a [core.Server] [core.BeamAttribute] scoped to Rays Fiber servers.
+//
+// When embedded on a Beam (untagged or with a `Name:"<server>"` struct tag), it registers:
+//   - the "FiberServer" attribute with value "<server>" (defaulting to "primary"), used by Rays Fiber
+//     components to group server-specific configuration, listeners, and filters; and
+//   - the parent "Server" attribute with value "rays.fiber.<server>", allowing framework-agnostic
+//     modules such as rays-web-security to isolate Fiber servers from other web frameworks.
+//
+// Example:
+//
+//	type ApiController struct {
+//	  FiberController
+//	  FiberServer    `Name:"api"`
+//	  RequestMapping `Path:"/api"`
+//	}
+type FiberServer interface {
+	Server
+	_FiberServer()
+}
+
 // FiberController is a Stereotype marker interface representing a Controller type.
 //
 // It's an equivalent to a fiber Group as it reference a URL via a RequestMapping marker interface,
@@ -26,7 +46,7 @@ import (
 // All [Fiber handlers] type are supported but the function arguments must be on the [FiberController]
 // method argument, not on a returned function. See example below.
 //
-// NOTE: As most component linked to [fiber], it supports the [core.Server] annotation to register
+// NOTE: As most component linked to [fiber], it supports the [FiberServer] annotation to register
 // [FiberController] on a different server than the one defined in "primary" configuration.
 //
 // Example:
@@ -68,8 +88,8 @@ type FiberController interface {
 // As with its [FiberController] counterpart it can hosts middlewares, [FiberHandler] embedded,
 // to be configured using methods implementing interface on it.
 //
-// NOTE: As most component linked to [fiber], it supports the [core.Server] annotation to register
-// [FiberController] on a different server than the one defined in "primary" configuration.
+// NOTE: As most component linked to [fiber], it supports the [FiberServer] annotation to register
+// [FiberPathFilter] on a different server than the one defined in "primary" configuration.
 //
 // NOTE: If no RequestMapping is used the middlewares will be registered for all [FiberController], like done by [fiber.App.Use],
 // with no path as first argument.
@@ -112,9 +132,10 @@ type FiberAppProvider interface {
 	// Provide() will return the [fiber.App] instance associated with the given controller type.
 	//
 	// The parameter must be the [reflect.Type] of a [FiberController] marked struct pointer
-	// (for example, reflect.TypeFor[*MyController]()). If the controller type embeds a [core.Server]
-	// annotation, Provide() resolves the [fiber.App] configured for that server name; otherwise it
-	// returns the default "primary" [fiber.App]. If the annotated server name is not configured,
+	// (for example, reflect.TypeFor[*MyController]()). If the controller type embeds a [FiberServer]
+	// annotation, Provide() resolves the [fiber.App] configured for that server name;
+	// otherwise it returns the default "primary" [fiber.App]. Bare [core.Server] annotations are
+	// rejected with LegacyServerAttribute. If the annotated server name is not configured,
 	// Provide() returns a nil app and an InvalidServerName [Error].
 	Provide(controllerType reflect.Type) (*fiber.App, Error)
 
@@ -124,7 +145,7 @@ type FiberAppProvider interface {
 
 // FiberConfig is an interface a [Component] must implements to have an object that can change the default [fiber.Config].
 //
-// NOTE: As most component linked to [fiber], it supports the [core.Server] annotation to register
+// NOTE: As most component linked to [fiber], it supports the [FiberServer] annotation to register
 // [FiberConfig] on a different server than the one defined in "primary" configuration.
 type FiberConfig interface {
 	FiberConfig(*fiber.Config)
@@ -162,7 +183,7 @@ type FiberErrorHandler interface {
 
 // FiberListenConfig is an interface a [Component] must implements to have an object that can change the default [fiber.ListenConfig].
 //
-// NOTE: As most component linked to [fiber], it supports the [core.Server] annotation to register
+// NOTE: As most component linked to [fiber], it supports the [FiberServer] annotation to register
 // [FiberListenConfig] on a different server than the one defined in "primary" configuration.
 type FiberListenConfig interface {
 	FiberListenConfig(*fiber.ListenConfig)

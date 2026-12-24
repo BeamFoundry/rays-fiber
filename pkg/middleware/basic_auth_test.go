@@ -8,7 +8,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	. "github.com/BeamFoundry/rays/pkg/core"
 	. "github.com/BeamFoundry/rays/pkg/testing"
 
 	. "github.com/BeamFoundry/rays-fiber/pkg/core"
@@ -20,7 +19,7 @@ import (
 
 type BasicAuthPathFilter struct {
 	FiberPathFilter
-	Server `_:"primary"`
+	FiberServer `_:"primary"`
 	BasicAuth
 }
 

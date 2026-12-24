@@ -38,7 +38,7 @@ var _ FiberConfig = &TestGlobalErrorFiberConfig{}
 
 type TestApiErrorFiberConfig struct {
 	Component
-	Server `Name:"api"`
+	FiberServer `Name:"api"`
 }
 
 func (this *TestApiErrorFiberConfig) FiberConfig(config *fiber.Config) {
@@ -435,7 +435,7 @@ var _ FiberErrorHandler = &TestChainedLaterOwnHandlerController{}
 
 type TestApiErrorHandlerController struct {
 	FiberController
-	Server         `Name:"api"`
+	FiberServer    `Name:"api"`
 	RequestMapping `Path:"/api-err"`
 }
 
@@ -459,7 +459,7 @@ var _ FiberErrorHandler = &TestApiErrorHandlerController{}
 
 type TestApiFallbackController struct {
 	FiberController
-	Server         `Name:"api"`
+	FiberServer    `Name:"api"`
 	RequestMapping `Path:"/api-fallback"`
 }
 
@@ -615,7 +615,8 @@ var _ = Describe("FiberErrorHandler", func() {
 	}
 
 	registerController := func(ctrl any) {
-		parent, children := (&FiberControllerBeamProvider{}).ProvideBeam(reflect.TypeOf(ctrl), GetContainer())
+		parent, children, err := (&FiberControllerBeamProvider{}).ProvideBeam(reflect.TypeOf(ctrl), GetContainer())
+		Expect(err).NotTo(HaveOccurred())
 		Expect(GetContainer().Register(parent)).NotTo(HaveOccurred())
 		parentInst := GetContainer().GetBeamDefaultInstance(parent)
 		Expect(parentInst.Create(context.Background())).NotTo(HaveOccurred())
