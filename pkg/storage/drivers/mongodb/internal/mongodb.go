@@ -18,15 +18,15 @@ type MongoDBConfigOverride interface {
 type MongoDBConfig struct {
 	connectionURI string
 	host          string
-	port          int
 	username      string
 	password      string
 	database      string
 	collection    string
+	port          int
 	reset         bool
 }
 
-func (this MongoDBConfig) Config() mongodb.Config {
+func (this *MongoDBConfig) Config() mongodb.Config {
 	return mongodb.Config{
 		ConnectionURI: this.connectionURI,
 		Host:          this.host,
@@ -48,11 +48,11 @@ type MongoDBConfigurationProperties struct {
 }
 
 func (this *MongoDBConfigurationProperties) Config(name string) mongodb.Config {
-	if c, ok := this.mongodb[name]; ok {
-		return c.Config()
-	} else {
-		return this.mongodb["primary"].Config()
+	c, ok := this.mongodb[name]
+	if !ok {
+		c = this.mongodb["primary"]
 	}
+	return c.Config()
 }
 
 // ---
@@ -79,7 +79,8 @@ type MongoDBAutoConfig struct {
 
 func (this *MongoDBAutoConfig) Mongodb(_ struct {
 	Qualifier `Name:"mongodb"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &mongodbStorageProvider{this.config, this.override}
 }
 

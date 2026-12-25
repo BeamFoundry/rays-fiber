@@ -1,7 +1,7 @@
 package mysql
 
 import (
-	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/mysql/internal"
+	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/mysql/internal" // init package
 
 	"github.com/gofiber/storage/mysql/v2"
 )

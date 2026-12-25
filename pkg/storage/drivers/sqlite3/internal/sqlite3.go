@@ -48,11 +48,11 @@ type SQLite3ConfigurationProperties struct {
 }
 
 func (this *SQLite3ConfigurationProperties) Config(name string) sqlite3.Config {
-	if c, ok := this.sqlite3[name]; ok {
-		return c.Config()
-	} else {
-		return this.sqlite3["primary"].Config()
+	c, ok := this.sqlite3[name]
+	if !ok {
+		c = this.sqlite3["primary"]
 	}
+	return c.Config()
 }
 
 var _, _ = any(&SQLite3ConfigurationProperties{}).(Stereotype)
@@ -79,7 +79,8 @@ type SQLite3AutoConfig struct {
 
 func (this *SQLite3AutoConfig) Sqlite3(_ struct {
 	Qualifier `Name:"sqlite3"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &sqlite3StorageProvider{this.config, this.override}
 }
 

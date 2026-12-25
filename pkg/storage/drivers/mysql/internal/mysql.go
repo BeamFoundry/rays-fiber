@@ -20,16 +20,16 @@ type MySQLConfigOverride interface {
 type mySQLConfig struct {
 	connectionURI string
 	host          string
-	port          int
 	username      string
 	password      string
 	database      string
 	table         string
-	reset         bool
+	port          int
 	gcInterval    time.Duration
+	reset         bool
 }
 
-func (this mySQLConfig) Config() mysql.Config {
+func (this *mySQLConfig) Config() mysql.Config {
 	config := mysql.ConfigDefault
 	config.ConnectionURI = this.connectionURI
 	config.Host = this.host
@@ -52,11 +52,11 @@ type MySQLConfigurationProperties struct {
 }
 
 func (this *MySQLConfigurationProperties) Config(name string) mysql.Config {
-	if c, ok := this.mysql[name]; ok {
-		return c.Config()
-	} else {
-		return this.mysql["primary"].Config()
+	c, ok := this.mysql[name]
+	if !ok {
+		c = this.mysql["primary"]
 	}
+	return c.Config()
 }
 
 var _, _ = any(&MySQLConfigurationProperties{}).(Stereotype)
@@ -83,7 +83,8 @@ type MySQLAutoConfig struct {
 
 func (this *MySQLAutoConfig) MySQL(_ struct {
 	Qualifier `Name:"mysql"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &mysqlStorageProvider{this.config, this.override}
 }
 
