@@ -36,7 +36,6 @@ var _ SQLite3ConfigOverride = &TestSQLite3Config{}
 
 var _ = Describe("SQLite3", func() {
 	It("can register a sqlite3 Storage", func() {
-
 		config := map[string]any{
 			"primary": "sqlite3",
 			"sqlite3": map[string]any{
@@ -46,7 +45,7 @@ var _ = Describe("SQLite3", func() {
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestSQLite3Config{})
 		GetContainer().EnableScanning()
 
@@ -60,6 +59,5 @@ var _ = Describe("SQLite3", func() {
 		Expect(provider.Provide("sqlite3")).NotTo(BeNil())
 		Expect(provider.Provide("sqlite3:primary")).NotTo(BeNil())
 		Expect(provider.Provide("sqlite3:default")).NotTo(BeNil())
-
 	})
 })

@@ -1,7 +1,7 @@
 package memcache
 
 import (
-	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/memcache/internal"
+	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/memcache/internal" // init package
 
 	"github.com/gofiber/storage/memcache/v2"
 )

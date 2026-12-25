@@ -1,4 +1,3 @@
-//nolint:unchecked,errcheck
 package internal_test
 
 import (
@@ -41,14 +40,14 @@ var _ MemcacheConfigOverride = &TestMemcacheConfig{}
 
 var _ = Describe("Memcache", func() {
 	It("can register a memcache Storage", func() {
-
 		ctx := context.Background()
 		memcachedContainer, err := container.Run(ctx, "docker.io/library/memcached:latest", testcontainers.WithLogger(GetLogger()))
-
 		Expect(err).NotTo(HaveOccurred())
 
-		ip, _ := memcachedContainer.Host(ctx)
-		port, _ := memcachedContainer.MappedPort(ctx, "11211")
+		ip, err := memcachedContainer.Host(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		port, err := memcachedContainer.MappedPort(ctx, "11211")
+		Expect(err).NotTo(HaveOccurred())
 
 		config := map[string]any{
 			"primary": "memcache",
@@ -59,7 +58,7 @@ var _ = Describe("Memcache", func() {
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestMemcacheConfig{})
 		GetContainer().EnableScanning()
 

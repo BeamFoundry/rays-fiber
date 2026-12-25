@@ -20,17 +20,17 @@ type PostgresConfigOverride interface {
 type postgresConfig struct {
 	connectionURI string
 	host          string
-	port          int
 	username      string
 	password      string
 	database      string
 	table         string
 	sslMode       string
-	reset         bool
+	port          int
 	gcInterval    time.Duration
+	reset         bool
 }
 
-func (this postgresConfig) Config() postgres.Config {
+func (this *postgresConfig) Config() postgres.Config {
 	config := postgres.ConfigDefault
 	config.ConnectionURI = this.connectionURI
 	config.Host = this.host
@@ -54,11 +54,11 @@ type PostgresConfigurationProperties struct {
 }
 
 func (this *PostgresConfigurationProperties) Config(name string) postgres.Config {
-	if c, ok := this.postgres[name]; ok {
-		return c.Config()
-	} else {
-		return this.postgres["primary"].Config()
+	c, ok := this.postgres[name]
+	if !ok {
+		c = this.postgres["primary"]
 	}
+	return c.Config()
 }
 
 var _, _ = any(&PostgresConfigurationProperties{}).(Stereotype)
@@ -85,7 +85,8 @@ type PostgresAutoConfig struct {
 
 func (this *PostgresAutoConfig) Postgres(_ struct {
 	Qualifier `Name:"postgres"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &postgresStorageProvider{this.config, this.override}
 }
 
