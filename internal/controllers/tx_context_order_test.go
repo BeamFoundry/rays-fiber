@@ -21,6 +21,7 @@ import (
 	_ "github.com/BeamFoundry/rays-web-security"
 	. "github.com/BeamFoundry/rays-web-security/pkg/config"
 	. "github.com/BeamFoundry/rays-web-security/pkg/core"
+	. "github.com/BeamFoundry/rays-web-security/pkg/password"
 	. "github.com/BeamFoundry/rays-web-security/pkg/testing"
 )
 
@@ -189,6 +190,7 @@ var _ = Describe("Transaction context middleware ordering", func() {
 		rec := &preTxOrderRecorder{}
 		AddBeamFor(rec)
 		AddBeamFor(&TestPreTxPathFilter{})
+		AddBeamFor(NoOpPasswordEncoder{}.New())
 		AddBeamFor(&TestPreTxUserDetailsService{})
 		AddBeamFor(&TestPlainController{})
 		httpSecurity := (&HttpSecurityBuilder{}).

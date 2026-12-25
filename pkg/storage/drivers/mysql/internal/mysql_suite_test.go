@@ -39,7 +39,6 @@ func TestMySQL(t *testing.T) {
 
 var _ = Describe("MySQL", func() {
 	It("can register a mysql Storage", func() {
-
 		ctx := context.Background()
 		mysqlContainer, err := container.Run(ctx,
 			"mysql:latest",
@@ -48,11 +47,12 @@ var _ = Describe("MySQL", func() {
 			container.WithUsername("root"),
 			container.WithPassword("password"),
 		)
-
 		Expect(err).NotTo(HaveOccurred())
 
-		ip, _ := mysqlContainer.Host(ctx)
-		port, _ := mysqlContainer.MappedPort(ctx, "3306")
+		ip, err := mysqlContainer.Host(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		port, err := mysqlContainer.MappedPort(ctx, "3306")
+		Expect(err).NotTo(HaveOccurred())
 
 		config := map[string]any{
 			"primary": "mysql",
@@ -66,7 +66,7 @@ var _ = Describe("MySQL", func() {
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestMySQLConfig{})
 		GetContainer().EnableScanning()
 

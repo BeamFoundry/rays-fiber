@@ -36,14 +36,14 @@ type MemcacheConfigurationProperties struct {
 }
 
 func (this *MemcacheConfigurationProperties) Config(name string) memcache.Config {
-	if c, ok := this.memcache[name]; ok {
-		return c.Config()
-	} else {
-		return this.memcache["primary"].Config()
+	c, ok := this.memcache[name]
+	if !ok {
+		c = this.memcache["primary"]
 	}
+	return c.Config()
 }
 
-var _, _ = (any)(&MemcacheConfigurationProperties{}).(Stereotype)
+var _, _ = any(&MemcacheConfigurationProperties{}).(Stereotype)
 
 // ---
 
@@ -69,7 +69,8 @@ type MemcacheAutoConfig struct {
 
 func (this *MemcacheAutoConfig) Memcache(_ struct {
 	Qualifier `Name:"memcache"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &memcacheStorageProvider{this.config, this.override}
 }
 
