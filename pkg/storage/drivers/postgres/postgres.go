@@ -1,7 +1,7 @@
 package postgres
 
 import (
-	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/postgres/internal"
+	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/postgres/internal" // init package
 
 	"github.com/gofiber/storage/postgres/v3"
 )

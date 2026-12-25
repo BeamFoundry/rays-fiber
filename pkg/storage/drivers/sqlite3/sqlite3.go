@@ -1,7 +1,7 @@
 package sqlite3
 
 import (
-	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/sqlite3/internal"
+	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/sqlite3/internal" // init package
 	"github.com/gofiber/storage/sqlite3/v2"
 )
 

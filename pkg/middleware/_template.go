@@ -7,8 +7,6 @@ import (
 	. "github.com/BeamFoundry/rays-fiber/pkg/core"
 	. "github.com/BeamFoundry/rays-fiber/pkg/middleware/internal"
 
-	"github.com/BeamFoundry/rays-fiber/pkg/storage"
-
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/template"
 )

@@ -41,14 +41,14 @@ var _ AerospikeConfigOverride = &TestAerospikeConfig{}
 
 var _ = Describe("Aerospike", func() {
 	It("can register a aerospike Storage", func() {
-
 		ctx := context.Background()
 		aerospikeContainer, err := container.Run(ctx, "aerospike/aerospike-server:latest", testcontainers.WithLogger(GetLogger()))
-
 		Expect(err).NotTo(HaveOccurred())
 
-		ip, _ := aerospikeContainer.Host(ctx)
-		port, _ := aerospikeContainer.MappedPort(ctx, "3000")
+		ip, err := aerospikeContainer.Host(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		port, err := aerospikeContainer.MappedPort(ctx, "3000")
+		Expect(err).NotTo(HaveOccurred())
 
 		config := map[string]any{
 			"primary": "aerospike",
@@ -59,7 +59,7 @@ var _ = Describe("Aerospike", func() {
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestAerospikeConfig{})
 		GetContainer().EnableScanning()
 

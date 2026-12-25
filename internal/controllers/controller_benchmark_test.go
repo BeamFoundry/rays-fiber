@@ -1,3 +1,5 @@
+//go:build benchmark
+
 package controllers_test
 
 import (

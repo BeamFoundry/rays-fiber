@@ -39,7 +39,6 @@ var _ PostgresConfigOverride = &TestPostgresConfig{}
 
 var _ = Describe("Postgres", func() {
 	It("can register a postgres Storage", func() {
-
 		ctx := context.Background()
 		postgresContainer, err := container.Run(ctx, "postgres:16-alpine",
 			testcontainers.WithLogger(GetLogger()),
@@ -48,11 +47,12 @@ var _ = Describe("Postgres", func() {
 			container.WithPassword("fiber"),
 			container.BasicWaitStrategies(),
 		)
-
 		Expect(err).NotTo(HaveOccurred())
 
-		ip, _ := postgresContainer.Host(ctx)
-		port, _ := postgresContainer.MappedPort(ctx, "5432")
+		ip, err := postgresContainer.Host(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		port, err := postgresContainer.MappedPort(ctx, "5432")
+		Expect(err).NotTo(HaveOccurred())
 
 		config := map[string]any{
 			"primary": "postgres",
@@ -66,7 +66,7 @@ var _ = Describe("Postgres", func() {
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestPostgresConfig{})
 		GetContainer().EnableScanning()
 

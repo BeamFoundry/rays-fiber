@@ -26,7 +26,7 @@ type CouchbaseConfig struct {
 	kvTimeout         time.Duration
 }
 
-func (this CouchbaseConfig) Config() couchbase.Config {
+func (this *CouchbaseConfig) Config() couchbase.Config {
 	config := couchbase.ConfigDefault
 	config.Username = this.username
 	config.Password = this.password
@@ -46,14 +46,14 @@ type CouchbaseConfigurationProperties struct {
 }
 
 func (this *CouchbaseConfigurationProperties) Config(name string) couchbase.Config {
-	if c, ok := this.couchbase[name]; ok {
-		return c.Config()
-	} else {
-		return this.couchbase["primary"].Config()
+	c, ok := this.couchbase[name]
+	if !ok {
+		c = this.couchbase["primary"]
 	}
+	return c.Config()
 }
 
-var _, _ = (any)(&CouchbaseConfigurationProperties{}).(Stereotype)
+var _, _ = any(&CouchbaseConfigurationProperties{}).(Stereotype)
 
 type couchbaseStorageProvider struct {
 	cfg      *CouchbaseConfigurationProperties
@@ -77,7 +77,8 @@ type CouchbaseAutoConfig struct {
 
 func (this *CouchbaseAutoConfig) Couchbase(_ struct {
 	Qualifier `Name:"couchbase"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &couchbaseStorageProvider{this.config, this.override}
 }
 

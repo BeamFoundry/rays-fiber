@@ -23,18 +23,18 @@ type AerospikeConfigOverride interface {
 // ---
 
 type aerospikeConfig struct {
-	hosts                    []string
 	namespace                string
 	setName                  string
-	reset                    bool
+	schemaDescription        string
+	hosts                    []string
 	expiration               time.Duration
 	schemaVersion            int
-	schemaDescription        string
-	forceSchemaUpdate        bool
 	initialConnectionTimeout time.Duration
+	reset                    bool
+	forceSchemaUpdate        bool
 }
 
-func (this aerospikeConfig) Config() aerospike.Config {
+func (this *aerospikeConfig) Config() aerospike.Config {
 	hosts := []*as.Host{}
 	for _, hostport := range this.hosts {
 		if host, p, ok := strings.Cut(hostport, ":"); ok {
@@ -48,7 +48,7 @@ func (this aerospikeConfig) Config() aerospike.Config {
 	config.Namespace = this.namespace
 	config.SetName = this.setName
 	config.Reset = this.reset
-	config.Expiration = this.expiration
+	config.Expiration = this.expiration //nolint:staticcheck // Kept for rays.fiber.storage.aerospike YAML backward compatibility
 	config.SchemaVersion = this.schemaVersion
 	config.SchemaDescription = this.schemaDescription
 	config.ForceSchemaUpdate = this.forceSchemaUpdate
@@ -67,11 +67,11 @@ type AerospikeConfigurationProperties struct {
 var _, _ = any(&AerospikeConfigurationProperties{}).(Stereotype)
 
 func (this *AerospikeConfigurationProperties) Config(name string) aerospike.Config {
-	if c, ok := this.aerospike[name]; ok {
-		return c.Config()
-	} else {
-		return this.aerospike["primary"].Config()
+	c, ok := this.aerospike[name]
+	if !ok {
+		c = this.aerospike["primary"]
 	}
+	return c.Config()
 }
 
 type aerospikeStorageProvider struct {
@@ -98,7 +98,8 @@ type AerospikeAutoConfig struct {
 
 func (this *AerospikeAutoConfig) Aerospike(_ struct {
 	Qualifier `Name:"aerospike"`
-}) StorageEngine {
+},
+) StorageEngine {
 	return &aerospikeStorageProvider{this.config, this.override}
 }
 

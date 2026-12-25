@@ -2,7 +2,7 @@ package internal_test
 
 import (
 	"context"
-	"fmt"
+	"net"
 	"reflect"
 	"testing"
 
@@ -41,7 +41,6 @@ var _ CouchbaseConfigOverride = &TestCouchbaseConfig{}
 
 var _ = Describe("Couchbase", func() {
 	It("can register a couchbase Storage", func() {
-
 		ctx := context.Background()
 		bucket := container.NewBucket("fiber_storage")
 
@@ -58,19 +57,21 @@ var _ = Describe("Couchbase", func() {
 
 		Expect(err).NotTo(HaveOccurred())
 
-		ip, _ := couchbaseContainer.Host(ctx)
-		port, _ := couchbaseContainer.MappedPort(ctx, "8091")
+		ip, err := couchbaseContainer.Host(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		port, err := couchbaseContainer.MappedPort(ctx, "8091")
+		Expect(err).NotTo(HaveOccurred())
 
 		config := map[string]any{
 			"primary": "couchbase",
 			"couchbase": map[string]any{
 				"primary": map[string]any{
-					"host": fmt.Sprintf("couchbase://%s:%s", ip, port.Port()),
+					"host": "couchbase://" + net.JoinHostPort(ip, port.Port()),
 				},
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestCouchbaseConfig{})
 		GetContainer().EnableScanning()
 		err = GetContainer().Initialize()

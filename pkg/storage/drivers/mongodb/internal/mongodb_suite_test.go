@@ -40,14 +40,14 @@ var _ MongoDBConfigOverride = &TestMongoDBConfig{}
 
 var _ = Describe("MongoDB", func() {
 	It("can register a mongodb Storage", func() {
-
 		ctx := context.Background()
 		mongodbContainer, err := container.Run(ctx, "mongo:latest", testcontainers.WithLogger(GetLogger()))
-
 		Expect(err).NotTo(HaveOccurred())
 
-		ip, _ := mongodbContainer.Host(ctx)
-		port, _ := mongodbContainer.MappedPort(ctx, "27017")
+		ip, err := mongodbContainer.Host(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		port, err := mongodbContainer.MappedPort(ctx, "27017")
+		Expect(err).NotTo(HaveOccurred())
 
 		fmt.Fprintf(GinkgoWriter, "Mongo Container host/port : %s:%d", ip, port.Num())
 
@@ -61,7 +61,7 @@ var _ = Describe("MongoDB", func() {
 			},
 		}
 
-		GetContainer().LoadConfigAt(config, "rays.fiber.storage")
+		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.storage")).To(Succeed())
 		AddBeamFor(&TestMongoDBConfig{})
 		GetContainer().EnableScanning()
 

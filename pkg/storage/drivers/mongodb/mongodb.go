@@ -1,7 +1,7 @@
 package mongodb
 
 import (
-	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/mongodb/internal"
+	_ "github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/mongodb/internal" // init package
 
 	"github.com/gofiber/storage/mongodb/v2"
 )

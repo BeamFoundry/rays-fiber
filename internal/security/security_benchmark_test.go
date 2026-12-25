@@ -1,3 +1,5 @@
+//go:build benchmark
+
 package security_test
 
 import (
