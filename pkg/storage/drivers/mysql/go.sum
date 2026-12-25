@@ -8,10 +8,8 @@ github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 h1:m2xcjRABtG288
 github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4/go.mod h1:MTUE7ZuZO89FAtAwozGg6AWD83pcdefnEq5gF82MB8s=
 github.com/BeamFoundry/rays v0.6.0-rc.2 h1:Ky1B99D2vzQrEiaUFcQH0fT2bED+A7M4eBdhzQ/DjCQ=
 github.com/BeamFoundry/rays v0.6.0-rc.2/go.mod h1:ufI7qnXKahVtze+etov3wERji1jpZmVS9ZMx/n1e5I4=
-github.com/BeamFoundry/rays-fiber v0.4.0 h1:VrfqAg6twT0PntQUDDHFk9mevlWqRtvGRnPkwQvV+4A=
-github.com/BeamFoundry/rays-fiber v0.4.0/go.mod h1:z1ugAfSHWbbavqnCNoqvCqh91DJbDpX1MM4d0InODtg=
-github.com/BeamFoundry/rays-web-security v0.4.0 h1:Fdt+FXp2WF4HfR+EOmrRxY/raoR/lpJMBkE0wsWVIOs=
-github.com/BeamFoundry/rays-web-security v0.4.0/go.mod h1:CZuBwvKhqCaDy4GTOQuSZT+QhitnbIit0v+fw1OJO94=
+github.com/BeamFoundry/rays-web-security v0.5.0-rc.1 h1:XlocpIlR6jfXmu6cIzf0BQ7IfU+3WQNZYqpwfyusJhA=
+github.com/BeamFoundry/rays-web-security v0.5.0-rc.1/go.mod h1:PzLCdrgDSpS8GkrzPz92IfKSOSiGlTGv/jU78n3QYU0=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
