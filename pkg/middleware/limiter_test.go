@@ -62,6 +62,17 @@ var _ LimiterLimitReached = &LimiterPathFilter{}
 
 var _ LimiterConfig = &LimiterPathFilter{}
 
+type PointerAtomicLimiterPathFilter struct {
+	FiberPathFilter
+	Limiter
+	captured *limiter.Config
+}
+
+func (l *PointerAtomicLimiterPathFilter) LimiterConfig(cfg *limiter.Config) {
+	cfg.LimiterMiddleware = &limiter.AtomicFixedWindow{}
+	l.captured = cfg
+}
+
 var _ = Describe("Limiter", func() {
 	storage := map[string]any{
 		"storage": "memory",
@@ -102,6 +113,18 @@ var _ = Describe("Limiter", func() {
 		It("can use Limiter", func() {
 			filter := testLimiter("atomic")
 			Expect(filter.captured.LimiterMiddleware).To(Equal(limiter.AtomicFixedWindow{}))
+		})
+
+		It("recognizes pointer AtomicFixedWindow configured via LimiterConfig", func() {
+			Expect(GetContainer().LoadConfigAt(storage, "rays.fiber.servers.primary.limiter")).NotTo(HaveOccurred())
+			ptrFilter := &PointerAtomicLimiterPathFilter{}
+			AddBeamFor(ptrFilter)
+			AddBeamFor(&MiddlewareTestController{})
+			GetContainer().EnableScanning()
+			err := GetContainer().Initialize()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ptrFilter.captured).NotTo(BeNil())
+			Expect(ptrFilter.captured.LimiterMiddleware).To(Equal(&limiter.AtomicFixedWindow{}))
 		})
 	})
 	Context("Default Window", func() {

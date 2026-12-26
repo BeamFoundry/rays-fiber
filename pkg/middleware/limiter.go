@@ -197,10 +197,13 @@ func (this *Limiter) PostConstruct(parent any) Error {
 	if config, ok := parent.(LimiterConfig); ok {
 		config.LimiterConfig(this.cfg)
 	}
-	if _, isAtomic := this.cfg.LimiterMiddleware.(limiter.AtomicFixedWindow); isAtomic {
+	switch this.cfg.LimiterMiddleware.(type) {
+	case limiter.AtomicFixedWindow, *limiter.AtomicFixedWindow:
 		if _, ok := this.cfg.Storage.(fiber.IncrementStorage); !ok {
 			this.logger.Warn("Limiter configured with AtomicFixedWindow but storage does not implement fiber.IncrementStorage; Fiber will fall back to FixedWindow")
 		}
+	default:
+		// Non-atomic strategies do not require fiber.IncrementStorage.
 	}
 	return nil
 }
