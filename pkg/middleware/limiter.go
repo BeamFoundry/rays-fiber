@@ -169,6 +169,7 @@ type Limiter struct {
 	config          *FiberMwConfig[limiterConfig] `@:"Inject"`
 	cfg             *limiter.Config
 	storageProvider StorageProvider `@:"Inject"`
+	logger          Logging         `@:"Inject"`
 }
 
 // PostConstruct() implements [github.com/BeamFoundry/rays/pkg/core.InnerBeamPostConstruct]
@@ -195,6 +196,11 @@ func (this *Limiter) PostConstruct(parent any) Error {
 	}
 	if config, ok := parent.(LimiterConfig); ok {
 		config.LimiterConfig(this.cfg)
+	}
+	if _, isAtomic := this.cfg.LimiterMiddleware.(limiter.AtomicFixedWindow); isAtomic {
+		if _, ok := this.cfg.Storage.(fiber.IncrementStorage); !ok {
+			this.logger.Warn("Limiter configured with AtomicFixedWindow but storage does not implement fiber.IncrementStorage; Fiber will fall back to FixedWindow")
+		}
 	}
 	return nil
 }

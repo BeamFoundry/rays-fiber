@@ -7,6 +7,8 @@ weight: 18
 
 *📖 **Official Go Fiber Documentation:** [https://docs.gofiber.io/api/middleware/limiter](https://docs.gofiber.io/api/middleware/limiter)*
 
+> **Atomic Window Note:** `handler: atomic` (`limiter.AtomicFixedWindow`) enforces a single fleet-wide counter only when all participating replicas use a shared `fiber.Storage` implementing `fiber.IncrementStorage` and run in atomic mode. If the resolved storage does not implement `fiber.IncrementStorage`, Rays logs a warning at startup and Fiber falls back to `FixedWindow`.
+
 
 ## Programmatic Configuration Interfaces
 

@@ -9,6 +9,8 @@ weight: 16
 
 > **Storage Requirement:** This middleware uses a persistent storage backend. If `storage: null`, it defaults to the primary engine (usually `memory`). To configure a database like Redis, see [Storage Drivers](/docs/6-storage/).
 
+> **Rollout Note:** Enabling or changing `IdempotencyKeyScope` changes both the storage key and lock key derivation. During a mixed rollout or rollback on a shared store, retries for operations completed under the previous key format will not match existing replay records until those records expire.
+
 
 ## Programmatic Configuration Interfaces
 
