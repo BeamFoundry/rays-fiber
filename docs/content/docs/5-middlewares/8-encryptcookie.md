@@ -1,6 +1,6 @@
 ---
 title: "EncryptCookie"
-weight: 7
+weight: 8
 ---
 
 # EncryptCookie Middleware

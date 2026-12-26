@@ -11,15 +11,18 @@ rays:
         cache:
           expiration: 5m
           cacheHeader: "X-Cache"
-          disablelCacheControl: false
+          disableCacheControl: false
+          disableMaxBytes: false
           disableQueryKeys: false
           disableValueRedaction: false
           disableVaryHeaders: false
+          allowStaleCredentialResponses: false
           keyHeaders: ["accept", "accept-encoding", "accept-language"]
           keyCookies: []
+          keyCredentialHeaders: []
           storage: null
           storeResponseHeaders: false
-          maxBytes: 0
+          maxBytes: 1048576 # 1 * 1024 * 1024
           methods: [ "GET", "HEAD" ]
         compress:
           level: "default" # Case Unsensitive string. Posssible values : Default, Disabled, Speed, BestSpeed, Compression, BestCompression.
@@ -44,6 +47,11 @@ rays:
           cookieSessionOnly: false
           disableValueRedaction: false
           singleUseToken: false
+        deprecation:
+          deprecation: null
+          sunset: null
+          link: ""
+          sunsetLink: ""
         encryptcookie:
           key: null
           except: []
@@ -59,6 +67,8 @@ rays:
           file: ""
           url: "/favicon.ico"
           cacheControl: "public, max-age=31536000"
+          contentType: ""
+          maxBytes: 1048576 # 1024 * 1024
         helmet:
           xSSProtection: "0"
           contentTypeNosniff: "nosniff"
@@ -80,8 +90,13 @@ rays:
         idempotency:
           lifetime: 30m
           keyHeader: "X-Idempotency-Key"
+          replayHeader: ""
           keepResponseHeaders: []
+          lock: "" # "" or "conflict" (default), or "memory"
           storage: null
+          maxEntries: 0 # Only applies when storage is null; Fiber panics if > 0 with a custom storage
+          requireKey: false
+          disableValueRedaction: false
         keyauth:
           realm: Restricted
           challenge: ApiKey realm="Restricted"
@@ -90,9 +105,11 @@ rays:
           errorURI: ""
           scope: ""
         limiter:
-          handler: fixed
+          handler: fixed # fixed, sliding, or atomic
           maxConn: 5 # Renamed from max
           expiration: 1m
+          disableHeaders: false
+          disableValueRedaction: false
           skipFailedRequests: false
           skipSuccessfulRequests: false
         logger:
@@ -122,10 +139,14 @@ rays:
           cursorKey: "cursor"
           offsetKey: "offset"
           cursorParam: ""
+          previousCursorKey: ""
+          cursorSecret: null
           allowedSorts: []
           defaultPage: 1
           defaultLimit: 10
           maxLimit: 100
+          strict: false
+          linkHeader: false
         pprof:
           prefix: ""
         recover:
@@ -143,6 +164,8 @@ rays:
             - /api/*: null # null values will be ignored.
         session:
           storage: null
+          codec: "" # "" or "gob" (default), or "json"
+          storageKeyPrefix: ""
           cookieDomain: ""
           cookiePath: ""
           cookieSameSite: "Lax"
@@ -151,6 +174,8 @@ rays:
           cookieSecure: false
           cookieHTTPOnly: false
           cookieSessionOnly: false
+          skipEmptySessions: false
+          hashStorageKeys: false
         static:
           indexNames: ["index.html"]
           cacheDuration: 10s
@@ -159,9 +184,12 @@ rays:
           byteRange: false
           browse: false
           download: false
+          allowSymlinksOutsideRoot: false
         sse:
           retry: 0
           heartbeatInterval: 15s
+          writeTimeout: 0
           disableHeartbeat: false
+          keepOpenOnShutdown: false
         timeout:
           timeout: 10s

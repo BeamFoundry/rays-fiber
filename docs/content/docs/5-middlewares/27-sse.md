@@ -1,6 +1,6 @@
 ---
 title: "SSE"
-weight: 26
+weight: 27
 ---
 
 # SSE Middleware
@@ -20,6 +20,7 @@ a "Path" and "Method" struct tag.
 If your Controller implements any of the following methods, the `SSE` middleware will automatically bind them:
 
 * `SSEOnClose() func(ctx fiber.Ctx, err error)`
+* `SSEOnDiscard() func(ctx fiber.Ctx)`
 * `SSEConfig(config *sse.Config)`
 
 ### Example: Configuring `SSE`
@@ -65,5 +66,7 @@ rays:
         sse:
           retry: 0
           heartbeatInterval: 15s
+          writeTimeout: 0
           disableHeartbeat: false
+          keepOpenOnShutdown: false
 ```

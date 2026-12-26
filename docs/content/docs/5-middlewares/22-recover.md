@@ -1,6 +1,6 @@
 ---
 title: "Recover"
-weight: 21
+weight: 22
 ---
 
 # Recover Middleware

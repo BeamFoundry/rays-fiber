@@ -141,7 +141,9 @@ func (this *Timeout) PostConstruct(parent any) Error {
 	if next, ok := parent.(TimeoutNext); ok {
 		this.cfg.Next = next.TimeoutNext()
 	}
-
+	if onTimeout, ok := parent.(TimeoutOnTimeout); ok {
+		this.cfg.OnTimeout = onTimeout.TimeoutOnTimeout()
+	}
 	if errors, ok := parent.(TimeoutErrors); ok {
 		this.cfg.Errors = errors.TimeoutErrors()
 	}

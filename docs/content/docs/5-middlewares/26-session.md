@@ -1,6 +1,6 @@
 ---
 title: "Session"
-weight: 25
+weight: 26
 ---
 
 # Session Middleware
@@ -11,6 +11,8 @@ weight: 25
 
 > **Storage Requirement:** This middleware uses a persistent storage backend. If `storage: null`, it defaults to the primary engine (usually `memory`). To configure a database like Redis, see [Storage Drivers](/docs/6-storage/).
 
+> **Rollout & Compatibility Note:** On a shared store, changing `storageKeyPrefix` or `hashStorageKeys` changes key derivation for live sessions (splitting lookup and `Destroy` across mixed replicas until old records expire or are retired). Similarly, switching `codec` to `"json"` (or a custom `SessionCodec`) keeps reading existing `gob` sessions until they expire, but new or saved sessions are written in the new format and cannot be read after rolling back to a `gob`-only deployment.
+
 
 ## Programmatic Configuration Interfaces
 
@@ -20,6 +22,7 @@ If your Controller implements any of the following methods, the `Session` middle
 * `SessionErrorHandler() func(fiber.Ctx, error)`
 * `SessionKeyGenerator() func() string`
 * `SessionExtractor() extractors.Extractor`
+* `SessionCodec() session.Codec`
 * `SessionConfig(config *session.Config)`
 * `SessionSecurityConfig(server string, config *session.Config)`
 * `SessionStore() *session.Store`
@@ -66,6 +69,8 @@ rays:
       primary:
         session:
           storage: null
+          codec: "" # "" or "gob" (default), or "json"
+          storageKeyPrefix: ""
           cookieDomain: ""
           cookiePath: ""
           cookieSameSite: "Lax"
@@ -74,5 +79,7 @@ rays:
           cookieSecure: false
           cookieHTTPOnly: false
           cookieSessionOnly: false
+          skipEmptySessions: false
+          hashStorageKeys: false
 ```
 

@@ -60,6 +60,17 @@ type SessionExtractor interface {
 	SessionExtractor() extractors.Extractor
 }
 
+// SessionCodec is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
+// or a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements,
+// if it uses [Session], to provide a custom [session.Codec] for encoding session values.
+//
+// Please see the [session] middleware configuration documentation.
+//
+// [session]: https://docs.gofiber.io/middleware/session/#config-properties
+type SessionCodec interface {
+	SessionCodec() session.Codec
+}
+
 // SessionConfig is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
 // or a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements,
 // if it uses [Session], to review the [session.Config] that will be configured by [Session]
@@ -94,6 +105,8 @@ type SessionStore interface {
 
 type sessionConfigurationProperties struct {
 	storage           *string
+	codec             string
+	storageKeyPrefix  string
 	cookieDomain      string
 	cookiePath        string
 	cookieSameSite    string
@@ -102,6 +115,8 @@ type sessionConfigurationProperties struct {
 	cookieSecure      bool
 	cookieHTTPOnly    bool
 	cookieSessionOnly bool
+	skipEmptySessions bool
+	hashStorageKeys   bool
 }
 
 type sessionConfig struct {
@@ -113,6 +128,14 @@ var _, _ = any(&FiberMwConfig[sessionConfig]{}).(Stereotype)
 func (this *sessionConfig) Config() session.Config {
 	config := session.ConfigDefault
 
+	switch String(this.session.codec).ToLowerCase() {
+	case "json":
+		config.Codec = session.JSONCodec{}
+	default:
+		config.Codec = session.ConfigDefault.Codec
+	}
+
+	config.StorageKeyPrefix = this.session.storageKeyPrefix
 	config.CookieDomain = this.session.cookieDomain
 	config.CookiePath = this.session.cookiePath
 	config.CookieSameSite = this.session.cookieSameSite
@@ -121,6 +144,8 @@ func (this *sessionConfig) Config() session.Config {
 	config.CookieSecure = this.session.cookieSecure
 	config.CookieHTTPOnly = this.session.cookieHTTPOnly
 	config.CookieSessionOnly = this.session.cookieSessionOnly
+	config.SkipEmptySessions = this.session.skipEmptySessions
+	config.HashStorageKeys = this.session.hashStorageKeys
 
 	config.Storage = nil
 	return config
@@ -155,7 +180,7 @@ func (this *sessionConfig) Config() session.Config {
 // Its configuration is done through Rays configuration properties and through interfaces the parent
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController] or
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements.
-// Those interfaces are [SessionNext], [SessionErrorHandler], [SessionKeyGenerator] and [SessionExtractor].
+// Those interfaces are [SessionNext], [SessionErrorHandler], [SessionKeyGenerator], [SessionExtractor] and [SessionCodec].
 //
 // Also, the parent container may implements [SessionConfig] to receive a pointer to the [session.Config]
 // that will be used.
@@ -170,6 +195,8 @@ func (this *sessionConfig) Config() session.Config {
 //				primary:
 //					session:
 //	          storage: null
+//	          codec: "" # "" or "gob" (default), or "json"
+//	          storageKeyPrefix: ""
 //	          cookieDomain: ""
 //	          cookiePath: ""
 //	          cookieSameSite: "Lax"
@@ -178,6 +205,8 @@ func (this *sessionConfig) Config() session.Config {
 //	          cookieSecure: false
 //	          cookieHTTPOnly: false
 //	          cookieSessionOnly: false
+//	          skipEmptySessions: false
+//	          hashStorageKeys: false
 //
 // [csrf]: https://docs.gofiber.io/middleware/csrf/#config-properties
 // [session]: https://docs.gofiber.io/middleware/session/#config
@@ -210,6 +239,9 @@ func (this *Session) PostConstruct(parent any) Error {
 	}
 	if extractor, ok := parent.(SessionExtractor); ok {
 		this.cfg.Extractor = extractor.SessionExtractor()
+	}
+	if codec, ok := parent.(SessionCodec); ok {
+		this.cfg.Codec = codec.SessionCodec()
 	}
 	if config, ok := parent.(SessionConfig); ok {
 		config.SessionConfig(this.cfg)
