@@ -1,6 +1,6 @@
 ---
 title: "KeyAuth"
-weight: 16
+weight: 17
 ---
 
 # KeyAuth Middleware

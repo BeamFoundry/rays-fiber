@@ -36,6 +36,17 @@ type LimiterMaxFunc interface {
 	LimiterMaxFunc() func(c fiber.Ctx) int
 }
 
+// LimiterExpirationFunc is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
+// or a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements,
+// if it uses [Limiter], to dynamically calculate the expiration duration for each request.
+//
+// Please see the [limiter] middleware configuration documentation.
+//
+// [limiter]: https://docs.gofiber.io/middleware/limiter/#config
+type LimiterExpirationFunc interface {
+	LimiterExpirationFunc() func(c fiber.Ctx) time.Duration
+}
+
 // LimiterKeyGenerator is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
 // or a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements,
 // if it uses [Limiter], to indicates a function to generate custom keys; uses Ctx.IP() by default.
@@ -74,7 +85,7 @@ type limiterConfigurationProperties struct {
 	handler                string
 	maxConn                int
 	expiration             time.Duration
-	disableheaders         bool
+	disableHeaders         bool
 	disableValueRedaction  bool
 	skipFailedRequests     bool
 	skipSuccessfulRequests bool
@@ -94,13 +105,15 @@ func (this *limiterConfig) Config() limiter.Config {
 		config.LimiterMiddleware = limiter.SlidingWindow{}
 	case "fixed", "fixedwindow":
 		config.LimiterMiddleware = limiter.FixedWindow{}
+	case "atomic", "atomicfixedwindow":
+		config.LimiterMiddleware = limiter.AtomicFixedWindow{}
 	default:
 		config.LimiterMiddleware = limiter.ConfigDefault.LimiterMiddleware
 	}
 
 	config.Max = this.limiter.maxConn
 	config.Expiration = this.limiter.expiration
-	config.DisableHeaders = this.limiter.disableheaders
+	config.DisableHeaders = this.limiter.disableHeaders
 	config.DisableValueRedaction = this.limiter.disableValueRedaction
 	config.SkipFailedRequests = this.limiter.skipFailedRequests
 	config.SkipSuccessfulRequests = this.limiter.skipSuccessfulRequests
@@ -129,9 +142,9 @@ func (this *limiterConfig) Config() limiter.Config {
 // Its configuration is done through Rays configuration properties and through interfaces the parent
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController] or
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements.
-// Those interfaces are [LimiterNext], [LimiterMaxFunc], [LimiterKeyGenerator] and [LimiterLimitReached].
+// Those interfaces are [LimiterNext], [LimiterMaxFunc], [LimiterExpirationFunc], [LimiterKeyGenerator] and [LimiterLimitReached].
 //
-// Also, the parent container may implements [limiterConfig] to receive a pointer to the [limiter.Config]
+// Also, the parent container may implements [LimiterConfig] to receive a pointer to the [limiter.Config]
 // that will be used.
 //
 // Please see those interface definitions and the [limiter] middleware documentation.
@@ -143,9 +156,11 @@ func (this *limiterConfig) Config() limiter.Config {
 //			servers:
 //				primary:
 //					limiter:
-//						handler: fixed
+//						handler: fixed # fixed, sliding, or atomic
 //						maxConn: 5 # Renamed from max
 //						expiration: 1m
+//						disableHeaders: false
+//						disableValueRedaction: false
 //						skipFailedRequests: false
 //						skipSuccessfulRequests: false
 //
@@ -168,6 +183,9 @@ func (this *Limiter) PostConstruct(parent any) Error {
 	}
 	if maxFunc, ok := parent.(LimiterMaxFunc); ok {
 		this.cfg.MaxFunc = maxFunc.LimiterMaxFunc()
+	}
+	if expirationFunc, ok := parent.(LimiterExpirationFunc); ok {
+		this.cfg.ExpirationFunc = expirationFunc.LimiterExpirationFunc()
 	}
 	if keyGenerator, ok := parent.(LimiterKeyGenerator); ok {
 		this.cfg.KeyGenerator = keyGenerator.LimiterKeyGenerator()

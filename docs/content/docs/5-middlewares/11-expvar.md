@@ -1,6 +1,6 @@
 ---
 title: "ExpVar"
-weight: 10
+weight: 11
 ---
 
 # ExpVar Middleware

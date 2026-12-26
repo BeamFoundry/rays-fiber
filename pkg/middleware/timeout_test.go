@@ -20,9 +20,12 @@ type TimeoutTestController struct {
 	Controller
 	RequestMapping `Path:"/testing"`
 	Timeout        `Duration:"10s"`
+	captured       *timeout.Config
 }
 
 var _ TimeoutNext = &TimeoutTestController{}
+
+var _ TimeoutOnTimeout = &TimeoutTestController{}
 
 var _ TimeoutErrors = &TimeoutTestController{}
 
@@ -33,13 +36,20 @@ func (this *TimeoutTestController) TimeoutNext() func(fiber.Ctx) bool {
 	return nil
 }
 
+// TimeoutOnTimeout implements [middleware.TimeoutOnTimeout].
+func (this *TimeoutTestController) TimeoutOnTimeout() fiber.Handler {
+	return func(ctx fiber.Ctx) error { return ctx.SendStatus(fiber.StatusRequestTimeout) }
+}
+
 // TimeoutErrors implements [middleware.TimeoutErrors].
 func (this *TimeoutTestController) TimeoutErrors() []error {
 	return nil
 }
 
 // TimeoutConfig implements [middleware.TimeoutConfig].
-func (this *TimeoutTestController) TimeoutConfig(_ *timeout.Config) {}
+func (this *TimeoutTestController) TimeoutConfig(cfg *timeout.Config) {
+	this.captured = cfg
+}
 
 func (this *TimeoutTestController) TimeoutTest(
 	_ struct {
@@ -56,5 +66,9 @@ var _ = Describe("Timeout", func() {
 		GetContainer().EnableScanning()
 		err := GetContainer().Initialize()
 		Expect(err).NotTo(HaveOccurred())
+		ctrl := GetBeamScopedInstance[*TimeoutTestController]()
+		Expect(ctrl).NotTo(BeNil())
+		Expect(ctrl.captured).NotTo(BeNil())
+		Expect(ctrl.captured.OnTimeout).NotTo(BeNil())
 	})
 })

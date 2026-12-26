@@ -21,6 +21,17 @@ type PaginateNext interface {
 	PaginateNext() func(fiber.Ctx) bool
 }
 
+// PaginateLinkPrefix is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
+// or a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements,
+// if it uses [Paginate], to return an absolute URL prefix for Link headers and RequestLinks.
+//
+// Please see the [paginate] middleware configuration documentation.
+//
+// [paginate]: https://docs.gofiber.io/middleware/paginate/#config
+type PaginateLinkPrefix interface {
+	PaginateLinkPrefix() func(fiber.Ctx) string
+}
+
 // PaginateConfig is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
 // or a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements,
 // if it uses [Paginate], to review the [paginate.Config] that will be configured by [paginate]
@@ -33,17 +44,21 @@ type PaginateConfig interface {
 }
 
 type paginateConfigurationProperties struct {
-	pageKey      string
-	limitKey     string
-	sortKey      string
-	defaultSort  string
-	cursorKey    string
-	offsetKey    string
-	cursorParam  string
-	allowedSorts []string
-	defaultPage  int
-	defaultLimit int
-	maxLimit     int
+	cursorSecret      *[]byte
+	pageKey           string
+	limitKey          string
+	sortKey           string
+	defaultSort       string
+	cursorKey         string
+	offsetKey         string
+	cursorParam       string
+	previousCursorKey string
+	allowedSorts      []string
+	defaultPage       int
+	defaultLimit      int
+	maxLimit          int
+	strict            bool
+	linkHeader        bool
 }
 
 type paginateConfig struct {
@@ -62,10 +77,16 @@ func (this *paginateConfig) Config() paginate.Config {
 	config.CursorKey = this.paginate.cursorKey
 	config.OffsetKey = this.paginate.offsetKey
 	config.CursorParam = this.paginate.cursorParam
+	config.PreviousCursorKey = this.paginate.previousCursorKey
+	if this.paginate.cursorSecret != nil {
+		config.CursorSecret = *this.paginate.cursorSecret
+	}
 	config.AllowedSorts = this.paginate.allowedSorts
 	config.DefaultPage = this.paginate.defaultPage
 	config.DefaultLimit = this.paginate.defaultLimit
 	config.MaxLimit = this.paginate.maxLimit
+	config.Strict = this.paginate.strict
+	config.LinkHeader = this.paginate.linkHeader
 
 	return config
 }
@@ -91,7 +112,7 @@ func (this *paginateConfig) Config() paginate.Config {
 // Its configuration is done through Rays configuration properties and through interfaces the parent
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController] or
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements.
-// Those interfaces are [PaginateNext], [], [] and [].
+// Those interfaces are [PaginateNext] and [PaginateLinkPrefix].
 //
 // Also, the parent container may implements [PaginateConfig] to receive a pointer to the [paginate.Config]
 // that will be used.
@@ -104,8 +125,22 @@ func (this *paginateConfig) Config() paginate.Config {
 //		fiber:
 //			servers:
 //				primary:
-//	        paginate:
-//	          expiration: 5m
+//					paginate:
+//						pageKey: "page"
+//						limitKey: "limit"
+//						sortKey: ""
+//						defaultSort: "id"
+//						cursorKey: "cursor"
+//						offsetKey: "offset"
+//						cursorParam: ""
+//						previousCursorKey: ""
+//						cursorSecret: null
+//						allowedSorts: []
+//						defaultPage: 1
+//						defaultLimit: 10
+//						maxLimit: 100
+//						strict: false
+//						linkHeader: false
 //
 // [paginate]: https://docs.gofiber.io/middleware/paginate/#config
 type Paginate struct {
@@ -118,6 +153,9 @@ func (this *Paginate) PostConstruct(parent any) Error {
 	this.cfg = new(cfg.Config())
 	if next, ok := parent.(PaginateNext); ok {
 		this.cfg.Next = next.PaginateNext()
+	}
+	if linkPrefix, ok := parent.(PaginateLinkPrefix); ok {
+		this.cfg.LinkPrefix = linkPrefix.PaginateLinkPrefix()
 	}
 	if config, ok := parent.(PaginateConfig); ok {
 		config.PaginateConfig(this.cfg)

@@ -72,17 +72,21 @@ type CacheConfig interface {
 }
 
 type cacheConfigurationProperties struct {
-	storage               *string
-	cacheHeader           string
-	methods               []string
-	keyHeaders            []string
-	expiration            time.Duration
-	maxBytes              uint
-	disableCacheControl   bool
-	disableQueryKeys      bool
-	disableValueRedaction bool
-	disableVaryHeaders    bool
-	storeResponseHeaders  bool
+	storage                       *string
+	cacheHeader                   string
+	methods                       []string
+	keyHeaders                    []string
+	keyCookies                    []string
+	keyCredentialHeaders          []string
+	expiration                    time.Duration
+	maxBytes                      uint
+	disableCacheControl           bool
+	disableMaxBytes               bool
+	disableQueryKeys              bool
+	disableValueRedaction         bool
+	disableVaryHeaders            bool
+	storeResponseHeaders          bool
+	allowStaleCredentialResponses bool
 }
 
 type cacheConfig struct {
@@ -96,11 +100,15 @@ func (this *cacheConfig) Config() cache.Config {
 	config.Expiration = this.cache.expiration
 	config.CacheHeader = this.cache.cacheHeader
 	config.KeyHeaders = this.cache.keyHeaders
+	config.KeyCookies = this.cache.keyCookies
+	config.KeyCredentialHeaders = this.cache.keyCredentialHeaders
 	config.DisableCacheControl = this.cache.disableCacheControl
+	config.DisableMaxBytes = this.cache.disableMaxBytes
 	config.DisableQueryKeys = this.cache.disableQueryKeys
 	config.DisableValueRedaction = this.cache.disableValueRedaction
 	config.DisableVaryHeaders = this.cache.disableVaryHeaders
 	config.StoreResponseHeaders = this.cache.storeResponseHeaders
+	config.AllowStaleCredentialResponses = this.cache.allowStaleCredentialResponses
 	config.MaxBytes = this.cache.maxBytes
 	config.Methods = this.cache.methods
 	return config
@@ -143,15 +151,18 @@ func (this *cacheConfig) Config() cache.Config {
 //	        cache:
 //	          expiration: 5m
 //	          cacheHeader: "X-Cache"
-//	          disablelCacheControl: false
+//	          disableCacheControl: false
+//	          disableMaxBytes: false
 //	          disableQueryKeys: false
 //	          disableValueRedaction: false
 //	          disableVaryHeaders: false
+//	          allowStaleCredentialResponses: false
 //	          keyHeaders: ["accept", "accept-encoding", "accept-language"]
 //	          keyCookies: []
+//	          keyCredentialHeaders: []
 //	          storage: null
 //	          storeResponseHeaders: false
-//	          maxBytes: 0
+//	          maxBytes: 1048576
 //	          methods: [ "GET", "HEAD" ]
 //
 // [cache]: https://docs.gofiber.io/middleware/cache/#config

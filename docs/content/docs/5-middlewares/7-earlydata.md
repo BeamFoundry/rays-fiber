@@ -1,6 +1,6 @@
 ---
 title: "EarlyData"
-weight: 6
+weight: 7
 ---
 
 # EarlyData Middleware

@@ -19,6 +19,7 @@ import (
 type FaviconPathFilter struct {
 	FiberPathFilter
 	Favicon
+	captured *favicon.Config
 }
 
 var _ FaviconNext = &FaviconPathFilter{}
@@ -38,14 +39,25 @@ func (f *FaviconPathFilter) FaviconFileSystem() fs.FS {
 }
 
 // FaviconConfig implements [middleware.FaviconConfig].
-func (f *FaviconPathFilter) FaviconConfig(_ *favicon.Config) {}
+func (f *FaviconPathFilter) FaviconConfig(cfg *favicon.Config) {
+	f.captured = cfg
+}
 
 var _ = Describe("Favicon", func() {
 	It("can use Favicon", func() {
-		AddBeamFor(&FaviconPathFilter{})
+		cfg := map[string]any{
+			"contentType": "image/svg+xml",
+			"maxBytes":    2048,
+		}
+		Expect(GetContainer().LoadConfigAt(cfg, "rays.fiber.servers.primary.favicon")).NotTo(HaveOccurred())
+		filter := &FaviconPathFilter{}
+		AddBeamFor(filter)
 		AddBeamFor(&MiddlewareTestController{})
 		GetContainer().EnableScanning()
 		err := GetContainer().Initialize()
 		Expect(err).NotTo(HaveOccurred())
+		Expect(filter.captured).NotTo(BeNil())
+		Expect(filter.captured.ContentType).To(Equal("image/svg+xml"))
+		Expect(filter.captured.MaxBytes).To(Equal(int64(2048)))
 	})
 })

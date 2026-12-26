@@ -63,15 +63,18 @@ rays:
         cache:
           expiration: 5m
           cacheHeader: "X-Cache"
-          disablelCacheControl: false
+          disableCacheControl: false
+          disableMaxBytes: false
           disableQueryKeys: false
           disableValueRedaction: false
           disableVaryHeaders: false
+          allowStaleCredentialResponses: false
           keyHeaders: ["accept", "accept-encoding", "accept-language"]
           keyCookies: []
+          keyCredentialHeaders: []
           storage: null
           storeResponseHeaders: false
-          maxBytes: 0
+          maxBytes: 1048576 # 1 * 1024 * 1024
           methods: [ "GET", "HEAD" ]
 ```
 

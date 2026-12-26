@@ -18,6 +18,7 @@ import (
 type CachePathFilter struct {
 	FiberPathFilter
 	Cache
+	captured *cache.Config
 }
 
 var _ CacheNext = &CachePathFilter{}
@@ -51,18 +52,33 @@ func (this *CachePathFilter) CacheExpirationGenerator() func(fiber.Ctx, *cache.C
 }
 
 // CacheConfig implements [middleware.CacheConfig].
-func (this *CachePathFilter) CacheConfig(_ *cache.Config) {}
+func (this *CachePathFilter) CacheConfig(cfg *cache.Config) {
+	this.captured = cfg
+}
 
 var _ = Describe("Cache", func() {
-	config := map[string]any{
-		"storage": "memory",
-	}
-	It("can use BasicAuth", func() {
+	It("can use Cache with Fiber 3.8 configuration keys", func() {
+		config := map[string]any{
+			"storage":                       "memory",
+			"disableCacheControl":           true,
+			"disableMaxBytes":               true,
+			"allowStaleCredentialResponses": true,
+			"keyCookies":                    []any{"session_id"},
+			"keyCredentialHeaders":          []any{"X-Custom-Token"},
+		}
 		Expect(GetContainer().LoadConfigAt(config, "rays.fiber.servers.primary.cache")).NotTo(HaveOccurred())
-		AddBeamFor(&CachePathFilter{})
+		filter := &CachePathFilter{}
+		AddBeamFor(filter)
 		AddBeamFor(&MiddlewareTestController{})
 		GetContainer().EnableScanning()
 		err := GetContainer().Initialize()
 		Expect(err).NotTo(HaveOccurred())
+		Expect(filter.captured).NotTo(BeNil())
+		Expect(filter.captured.DisableCacheControl).To(BeTrue())
+		Expect(filter.captured.DisableMaxBytes).To(BeTrue())
+		Expect(filter.captured.AllowStaleCredentialResponses).To(BeTrue())
+		Expect(filter.captured.KeyCookies).To(Equal([]string{"session_id"}))
+		Expect(filter.captured.KeyCredentialHeaders).To(Equal([]string{"X-Custom-Token"}))
+		Expect(filter.captured.MaxBytes).To(Equal(uint(1048576)))
 	})
 })

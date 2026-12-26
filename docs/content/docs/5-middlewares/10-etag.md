@@ -1,6 +1,6 @@
 ---
 title: "Etag"
-weight: 9
+weight: 10
 ---
 
 # Etag Middleware

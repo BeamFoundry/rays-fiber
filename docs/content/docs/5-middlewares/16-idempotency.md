@@ -1,6 +1,6 @@
 ---
 title: "Idempotency"
-weight: 15
+weight: 16
 ---
 
 # Idempotency Middleware
@@ -16,6 +16,8 @@ If your Controller implements any of the following methods, the `Idempotency` mi
 
 * `IdempotencyNext() func(fiber.Ctx) bool`
 * `IdempotencyKeyHeaderValidate() func(string) error`
+* `IdempotencyKeyScope() func(fiber.Ctx) string`
+* `IdempotencyFingerprint() func(fiber.Ctx) []byte`
 * `IdempotencyLocker() idempotency.Locker`
 * `IdempotencyConfig(config *idempotency.Config)`
 
@@ -62,7 +64,12 @@ rays:
         idempotency:
           lifetime: 30m
           keyHeader: "X-Idempotency-Key"
+          replayHeader: ""
           keepResponseHeaders: []
+          lock: "" # "" or "conflict" (default), or "memory"
           storage: null
+          maxEntries: 0
+          requireKey: false
+          disableValueRedaction: false
 ```
 

@@ -1,6 +1,6 @@
 ---
 title: "Redirect"
-weight: 22
+weight: 23
 ---
 
 # Redirect Middleware

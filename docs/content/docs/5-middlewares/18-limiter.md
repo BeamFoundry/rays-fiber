@@ -1,6 +1,6 @@
 ---
 title: "Limiter"
-weight: 17
+weight: 18
 ---
 
 # Limiter Middleware
@@ -14,6 +14,7 @@ If your Controller implements any of the following methods, the `Limiter` middle
 
 * `LimiterNext() func(fiber.Ctx) bool`
 * `LimiterMaxFunc() func(c fiber.Ctx) int`
+* `LimiterExpirationFunc() func(c fiber.Ctx) time.Duration`
 * `LimiterKeyGenerator() func(fiber.Ctx) string`
 * `LimiterLimitReached() fiber.Handler`
 * `LimiterConfig(config *limiter.Config)`
@@ -59,9 +60,11 @@ rays:
     servers:
       primary:
         limiter:
-          handler: fixed
+          handler: fixed # fixed, sliding, or atomic
           maxConn: 5 # Renamed from max
           expiration: 1m
+          disableHeaders: false
+          disableValueRedaction: false
           skipFailedRequests: false
           skipSuccessfulRequests: false
 ```

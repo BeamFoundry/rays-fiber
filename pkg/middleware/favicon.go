@@ -49,6 +49,7 @@ type faviconConfigurationProperties struct {
 	file         string
 	url          string
 	cacheControl string
+	contentType  string
 	maxBytes     int64
 	// TODO: Handle Data ([]byte) or not ???
 }
@@ -65,6 +66,7 @@ func (this *faviconConfig) Config() favicon.Config {
 	config.File = this.favicon.file
 	config.URL = this.favicon.url
 	config.CacheControl = this.favicon.cacheControl
+	config.ContentType = this.favicon.contentType
 	config.MaxBytes = this.favicon.maxBytes
 
 	return config
@@ -108,6 +110,8 @@ func (this *faviconConfig) Config() favicon.Config {
 //						file: ""
 //						url: "/favicon.ico"
 //						cacheControl: "public, max-age=31536000"
+//						contentType: ""
+//						maxBytes: 1048576
 //
 // [favicon]: https://docs.gofiber.io/middleware/favicon/#config
 type Favicon struct {
@@ -123,6 +127,9 @@ func (this *Favicon) PostConstruct(parent any) Error {
 	}
 	if fileSystem, ok := parent.(FaviconFileSystem); ok {
 		this.cfg.FileSystem = fileSystem.FaviconFileSystem()
+	}
+	if config, ok := parent.(FaviconConfig); ok {
+		config.FaviconConfig(this.cfg)
 	}
 	return nil
 }

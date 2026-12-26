@@ -1,6 +1,6 @@
 ---
 title: "Timeout"
-weight: 28
+weight: 29
 ---
 
 # Timeout Middleware
