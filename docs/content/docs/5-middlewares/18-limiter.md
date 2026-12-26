@@ -1,11 +1,13 @@
 ---
 title: "Limiter"
-weight: 17
+weight: 18
 ---
 
 # Limiter Middleware
 
 *📖 **Official Go Fiber Documentation:** [https://docs.gofiber.io/api/middleware/limiter](https://docs.gofiber.io/api/middleware/limiter)*
+
+> **Atomic Window Note:** `handler: atomic` (`limiter.AtomicFixedWindow`) enforces a single fleet-wide counter only when all participating replicas use a shared `fiber.Storage` implementing `fiber.IncrementStorage` and run in atomic mode. If the resolved storage does not implement `fiber.IncrementStorage`, Rays logs a warning at startup and Fiber falls back to `FixedWindow`.
 
 
 ## Programmatic Configuration Interfaces
@@ -14,6 +16,7 @@ If your Controller implements any of the following methods, the `Limiter` middle
 
 * `LimiterNext() func(fiber.Ctx) bool`
 * `LimiterMaxFunc() func(c fiber.Ctx) int`
+* `LimiterExpirationFunc() func(c fiber.Ctx) time.Duration`
 * `LimiterKeyGenerator() func(fiber.Ctx) string`
 * `LimiterLimitReached() fiber.Handler`
 * `LimiterConfig(config *limiter.Config)`
@@ -59,9 +62,11 @@ rays:
     servers:
       primary:
         limiter:
-          handler: fixed
+          handler: fixed # fixed, sliding, or atomic
           maxConn: 5 # Renamed from max
           expiration: 1m
+          disableHeaders: false
+          disableValueRedaction: false
           skipFailedRequests: false
           skipSuccessfulRequests: false
 ```

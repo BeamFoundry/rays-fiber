@@ -1,6 +1,6 @@
 ---
 title: "Pprof"
-weight: 20
+weight: 21
 ---
 
 # Pprof Middleware

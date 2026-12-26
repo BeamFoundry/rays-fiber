@@ -1,6 +1,6 @@
 ---
 title: "Helmet"
-weight: 13
+weight: 14
 ---
 
 # Helmet Middleware

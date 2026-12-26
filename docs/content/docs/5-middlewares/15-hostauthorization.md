@@ -1,6 +1,6 @@
 ---
 title: "HostAuthorization"
-weight: 14
+weight: 15
 ---
 
 # HostAuthorization Middleware

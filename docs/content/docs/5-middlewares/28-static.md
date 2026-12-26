@@ -1,6 +1,6 @@
 ---
 title: "Static"
-weight: 27
+weight: 28
 ---
 
 # Static Middleware
@@ -66,5 +66,6 @@ rays:
           byteRange: false
           browse: false
           download: false
+          allowSymlinksOutsideRoot: false
 ```
 

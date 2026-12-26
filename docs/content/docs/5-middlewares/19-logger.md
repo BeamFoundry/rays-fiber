@@ -1,6 +1,6 @@
 ---
 title: "Logger"
-weight: 18
+weight: 19
 ---
 
 # Logger Middleware

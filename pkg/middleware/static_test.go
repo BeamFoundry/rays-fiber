@@ -20,6 +20,7 @@ import (
 type StaticPathFilter struct {
 	FiberPathFilter
 	Static
+	captured *static.Config
 }
 
 var _ StaticFS = &StaticPathFilter{}
@@ -53,16 +54,25 @@ func (s *StaticPathFilter) StaticNotFoundHandler() fiber.Handler {
 }
 
 // StaticConfig implements [middleware.StaticConfig].
-func (s *StaticPathFilter) StaticConfig(_ *static.Config) {}
+func (s *StaticPathFilter) StaticConfig(cfg *static.Config) {
+	s.captured = cfg
+}
 
 var _ = Describe("Static", func() {
 	Context("No tags", func() {
 		It("can use Static", func() {
-			AddBeamFor(&StaticPathFilter{})
+			cfg := map[string]any{
+				"allowSymlinksOutsideRoot": true,
+			}
+			Expect(GetContainer().LoadConfigAt(cfg, "rays.fiber.servers.primary.static")).NotTo(HaveOccurred())
+			filter := &StaticPathFilter{}
+			AddBeamFor(filter)
 			AddBeamFor(&MiddlewareTestController{})
 			GetContainer().EnableScanning()
 			err := GetContainer().Initialize()
 			Expect(err).NotTo(HaveOccurred())
+			Expect(filter.captured).NotTo(BeNil())
+			Expect(filter.captured.AllowSymlinksOutsideRoot).To(BeTrue())
 		})
 	})
 	Context("With tags", func() {

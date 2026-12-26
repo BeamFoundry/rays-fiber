@@ -1,6 +1,6 @@
 ---
 title: "Paginate"
-weight: 19
+weight: 20
 ---
 
 # Paginate Middleware
@@ -13,6 +13,7 @@ weight: 19
 If your Controller implements any of the following methods, the `Paginate` middleware will automatically bind them:
 
 * `PaginateNext() func(fiber.Ctx) bool`
+* `PaginateLinkPrefix() func(fiber.Ctx) string`
 * `PaginateConfig(config *paginate.Config)`
 
 ### Example: Configuring `Paginate`
@@ -63,9 +64,13 @@ rays:
           cursorKey: "cursor"
           offsetKey: "offset"
           cursorParam: ""
+          previousCursorKey: ""
+          cursorSecret: null
           allowedSorts: []
           defaultPage: 1
           defaultLimit: 10
           maxLimit: 100
+          strict: false
+          linkHeader: false
 ```
 

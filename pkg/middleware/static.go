@@ -71,13 +71,14 @@ type StaticConfig interface {
 }
 
 type staticConfigurationProperties struct {
-	indexNames    []string
-	cacheDuration time.Duration
-	maxAge        int
-	compress      bool
-	byteRange     bool
-	browse        bool
-	download      bool
+	indexNames               []string
+	cacheDuration            time.Duration
+	maxAge                   int
+	compress                 bool
+	byteRange                bool
+	browse                   bool
+	download                 bool
+	allowSymlinksOutsideRoot bool
 }
 
 type staticConfig struct {
@@ -96,6 +97,7 @@ func (this *staticConfig) Config() static.Config {
 	config.ByteRange = this.static.byteRange
 	config.Browse = this.static.browse
 	config.Download = this.static.download
+	config.AllowSymlinksOutsideRoot = this.static.allowSymlinksOutsideRoot
 
 	return config
 }
@@ -142,6 +144,7 @@ func (this *staticConfig) Config() static.Config {
 //						byteRange: false
 //						browse: false
 //						download: false
+//						allowSymlinksOutsideRoot: false
 //
 // [static]: https://docs.gofiber.io/middleware/static/#config
 type Static struct {

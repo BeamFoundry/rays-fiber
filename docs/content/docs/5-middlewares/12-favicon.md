@@ -1,6 +1,6 @@
 ---
 title: "Favicon"
-weight: 11
+weight: 12
 ---
 
 # Favicon Middleware
@@ -60,5 +60,7 @@ rays:
           file: ""
           url: "/favicon.ico"
           cacheControl: "public, max-age=31536000"
+          contentType: ""
+          maxBytes: 1048576 # 1024 * 1024
 ```
 

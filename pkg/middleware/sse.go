@@ -23,7 +23,7 @@ type SSEHandler interface {
 }
 
 // SSEOnClose is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter]
-// must implements, if it uses [SSE], to indicates the action that will be called when the stream ends,
+// may implements, if it uses [SSE], to indicates the action that will be called when the stream ends,
 // with nil when the handler returned successfully and no stream write failed.
 //
 // Please see the [sse] middleware configuration documentation.
@@ -31,6 +31,17 @@ type SSEHandler interface {
 // [sse]: https://docs.gofiber.io/middleware/sse/#config
 type SSEOnClose interface {
 	SSEOnClose() func(ctx fiber.Ctx, err error)
+}
+
+// SSEOnDiscard is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter]
+// may implements, if it uses [SSE], to indicates a callback executed instead of Handler and OnClose
+// when the response body is closed before the server starts streaming.
+//
+// Please see the [sse] middleware configuration documentation.
+//
+// [sse]: https://docs.gofiber.io/middleware/sse/#config
+type SSEOnDiscard interface {
+	SSEOnDiscard() func(ctx fiber.Ctx)
 }
 
 // SSEConfig is an interface a [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController]
@@ -45,9 +56,11 @@ type SSEConfig interface {
 }
 
 type sseConfigurationProperties struct {
-	retry             time.Duration
-	heartbeatInterval time.Duration
-	disableHeartbeat  bool
+	retry              time.Duration
+	heartbeatInterval  time.Duration
+	writeTimeout       time.Duration
+	disableHeartbeat   bool
+	keepOpenOnShutdown bool
 }
 
 type sseConfig struct {
@@ -60,7 +73,9 @@ func (this *sseConfig) Config() sse.Config {
 	config := sse.ConfigDefault
 	config.Retry = this.sse.retry
 	config.HeartbeatInterval = this.sse.heartbeatInterval
+	config.WriteTimeout = this.sse.writeTimeout
 	config.DisableHeartbeat = this.sse.disableHeartbeat
+	config.KeepOpenOnShutdown = this.sse.keepOpenOnShutdown
 	return config
 }
 
@@ -90,7 +105,7 @@ func (this *sseConfig) Config() sse.Config {
 // Its configuration is done through Rays configuration properties and through interfaces the parent
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FiberController] or
 // [github.com/BeamFoundry/rays-fiber/pkg/core.FilterPathFilter] may implements.
-// Those interfaces are [SSENext], [], [] and [].
+// Those interfaces are [SSEHandler], [SSEOnClose] and [SSEOnDiscard].
 //
 // Also, the parent container may implements [SSEConfig] to receive a pointer to the [sse.Config]
 // that will be used.
@@ -106,7 +121,9 @@ func (this *sseConfig) Config() sse.Config {
 //	              sse:
 //	                 retry: 0
 //	                 heartbeatInterval: 15s
+//	                 writeTimeout: 0
 //	                 disableHeartbeat: false
+//	                 keepOpenOnShutdown: false
 //
 // [sse]: https://docs.gofiber.io/middleware/sse/#config
 type SSE struct {
@@ -122,6 +139,9 @@ func (this *SSE) PostConstruct(parent any) Error {
 	}
 	if onClose, ok := parent.(SSEOnClose); ok {
 		this.cfg.OnClose = onClose.SSEOnClose()
+	}
+	if onDiscard, ok := parent.(SSEOnDiscard); ok {
+		this.cfg.OnDiscard = onDiscard.SSEOnDiscard()
 	}
 	if config, ok := parent.(SSEConfig); ok {
 		config.SSEConfig(this.cfg)

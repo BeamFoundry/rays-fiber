@@ -1,6 +1,6 @@
 ---
 title: "HealthCheck"
-weight: 12
+weight: 13
 ---
 
 # HealthCheck Middleware
