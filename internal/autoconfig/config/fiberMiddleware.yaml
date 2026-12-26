@@ -94,7 +94,7 @@ rays:
           keepResponseHeaders: []
           lock: "" # "" or "conflict" (default), or "memory"
           storage: null
-          maxEntries: 0
+          maxEntries: 0 # Only applies when storage is null; Fiber panics if > 0 with a custom storage
           requireKey: false
           disableValueRedaction: false
         keyauth:

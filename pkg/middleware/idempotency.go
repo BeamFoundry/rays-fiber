@@ -161,7 +161,7 @@ func (this *idempotencyConfig) Config() idempotency.Config {
 //						keepResponseHeaders: []
 //						lock: ""
 //						storage: null
-//						maxEntries: 0
+//						maxEntries: 0 # Only applies when storage is null; Fiber panics if > 0 with a custom storage
 //						requireKey: false
 //						disableValueRedaction: false
 //
