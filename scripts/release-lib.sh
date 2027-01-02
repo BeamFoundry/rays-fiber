@@ -321,6 +321,11 @@ discover_gomod_files() {
 }
 
 # Compare require versions in <main_sha>:<mod_file> vs <head_sha>:<mod_file>.
+# When optional arg 6 (skip_release_please_managed) is "1", require lines that
+# carry the exact trailing comment `// x-release-please-version` on both sides
+# are excluded from regression checks (used by prepare-release.sh when
+# DROP_NEXT_RELEASES=1 intentionally reverts release-please-managed submodule
+# parent pins while keeping strict regression checks for all other dependencies).
 # Returns 0 if head_sha is at or ahead of main_sha (or if <mod_file> does not
 # exist at main_sha yet), 1 if regressions are found (printed to stdout), or 2
 # if go.mod cannot be inspected/parsed.
@@ -330,6 +335,7 @@ check_gomod_regressions() {
 	local mod_file="${3:-go.mod}"
 	local main_label="${4:-$main_sha}"
 	local head_label="${5:-next}"
+	local skip_release_please_managed="${6:-0}"
 	local main_mod="$TMP_DIR/main.go.mod"
 	local head_mod="$TMP_DIR/head.go.mod"
 	local main_printed="$TMP_DIR/main.printed"
@@ -358,11 +364,17 @@ check_gomod_regressions() {
 	}
 
 	local awk_rc=0
-	MAIN_LABEL="$main_label" HEAD_LABEL="$head_label" MOD_FILE="$mod_file" awk '
-		function parse_reqs(file, arr,    line, in_req, mod, ver) {
+	MAIN_LABEL="$main_label" HEAD_LABEL="$head_label" MOD_FILE="$mod_file" SKIP_RP_MANAGED="$skip_release_please_managed" awk '
+		function parse_reqs(file, arr, rp_arr,    line, comment, in_req, f) {
 			in_req = 0
 			while ((getline line < file) > 0) {
-				sub(/\/\/.*$/, "", line)
+				sub(/\r$/, "", line)
+				comment = ""
+				if (match(line, /\/\/.*$/)) {
+					comment = substr(line, RSTART)
+					sub(/[[:space:]]+$/, "", comment)
+					line = substr(line, 1, RSTART - 1)
+				}
 				gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
 				if (line == "") continue
 				if (line ~ /^require[[:space:]]*\($/) {
@@ -375,13 +387,19 @@ check_gomod_regressions() {
 						continue
 					}
 					split(line, f, /[[:space:]]+/)
-					if (f[1] != "" && f[2] != "") arr[f[1]] = f[2]
+					if (f[1] != "" && f[2] != "") {
+						arr[f[1]] = f[2]
+						if (comment == "// x-release-please-version") rp_arr[f[1]] = 1
+					}
 					continue
 				}
 				if (line ~ /^require[[:space:]]+/) {
 					sub(/^require[[:space:]]+/, "", line)
 					split(line, f, /[[:space:]]+/)
-					if (f[1] != "" && f[2] != "") arr[f[1]] = f[2]
+					if (f[1] != "" && f[2] != "") {
+						arr[f[1]] = f[2]
+						if (comment == "// x-release-please-version") rp_arr[f[1]] = 1
+					}
 				}
 			}
 			close(file)
@@ -440,10 +458,14 @@ check_gomod_regressions() {
 			main_label = ENVIRON["MAIN_LABEL"]
 			head_label = ENVIRON["HEAD_LABEL"]
 			mod_file = ENVIRON["MOD_FILE"]
-			parse_reqs(ARGV[1], main_req)
-			parse_reqs(ARGV[2], head_req)
+			skip_rp = (ENVIRON["SKIP_RP_MANAGED"] == "1")
+			parse_reqs(ARGV[1], main_req, main_rp)
+			parse_reqs(ARGV[2], head_req, head_rp)
 			regressions = 0
 			for (mod in main_req) {
+				if (skip_rp && main_rp[mod] && head_rp[mod]) {
+					continue
+				}
 				if ((mod in head_req) && cmp_semver(main_req[mod], head_req[mod]) > 0) {
 					printf "  [%s] %s: %s has %s, %s has %s\n", mod_file, mod, head_label, head_req[mod], main_label, main_req[mod]
 					regressions++
