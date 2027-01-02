@@ -3,13 +3,13 @@ module github.com/BeamFoundry/rays-fiber/pkg/storage/drivers/postgres
 go 1.27
 
 require (
-	github.com/BeamFoundry/rays v0.6.0-rc.2
+	github.com/BeamFoundry/rays v0.6.0
 	github.com/BeamFoundry/rays-fiber v0.4.0 // x-release-please-version
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/gofiber/storage v1.3.3
 	github.com/gofiber/storage/postgres/v3 v3.7.5
-	github.com/onsi/ginkgo/v2 v2.39.1
-	github.com/onsi/gomega v1.47.1
+	github.com/onsi/ginkgo/v2 v2.41.1
+	github.com/onsi/gomega v1.47.7
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 )
@@ -17,7 +17,7 @@ require (
 require (
 	dario.cat/mergo v1.0.2 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect
-	github.com/BeamFoundry/rays-web-security v0.5.0-rc.1 // indirect
+	github.com/BeamFoundry/rays-web-security v0.5.0 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
@@ -42,10 +42,10 @@ require (
 	github.com/go-resty/resty/v2 v2.17.2 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
 	github.com/gofiber/schema v1.11.2 // indirect
-	github.com/gofiber/storage/memory/v2 v2.1.2 // indirect
-	github.com/gofiber/utils/v2 v2.6.6 // indirect
+	github.com/gofiber/storage/memory/v2 v2.2.0 // indirect
+	github.com/gofiber/utils/v2 v2.7.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
+	github.com/google/pprof v0.0.0-20261226191747-6a9d7e0fa8d5 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
@@ -79,7 +79,7 @@ require (
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
-	github.com/valyala/fasthttp v1.84.0 // indirect
+	github.com/valyala/fasthttp v1.85.0 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
