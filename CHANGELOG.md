@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0](https://github.com/BeamFoundry/rays-fiber/compare/v0.4.0...v0.5.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core,controllers,security:** FiberConfig, FiberListenConfig, and FiberPathFilter are now grouped by the derived FiberServer attribute instead of Server; migrate Fiber components (and multi-framework HttpSecurity beans) from `Server` to `FiberServer`. DefaultAppProvider has been renamed to DefaultFiberAppProvider.
+* **controllers:** FiberAppProvider.Provide now accepts a controller pointer reflect.Type and returns (*fiber.App, Error) instead of taking a server name string, and FiberAppProvider.Default() has been removed.
+
+### Features
+
+* **controllers:** add per-controller FiberErrorHandler and type-bas… ([#36](https://github.com/BeamFoundry/rays-fiber/issues/36)) ([de6c858](https://github.com/BeamFoundry/rays-fiber/commit/de6c85896646ae64076919101e3b892227a986eb))
+* **controllers:** optimize controller method dispatch and add factor… ([#39](https://github.com/BeamFoundry/rays-fiber/issues/39)) ([21c49f0](https://github.com/BeamFoundry/rays-fiber/commit/21c49f0530dd1b059996c2fdc039cd12efd93ae7))
+* **core,controllers,security:** adopt FiberServer, autoconfig, and security hot-path optimizations ([#45](https://github.com/BeamFoundry/rays-fiber/issues/45)) ([128f616](https://github.com/BeamFoundry/rays-fiber/commit/128f616f23369c20b773286291dee808c001a217))
+* **middleware:** sync middleware configs, interfaces, and Deprecation with Fiber v3.8.0 ([#52](https://github.com/BeamFoundry/rays-fiber/issues/52)) ([7210daf](https://github.com/BeamFoundry/rays-fiber/commit/7210daf0a7c30083ab0ab4cef886463347d2c3c2))
+
+
+### Bug Fixes
+
+* **scripts,middleware:** address CodeRabbit PR [#58](https://github.com/BeamFoundry/rays-fiber/issues/58) review findings ([eccbf99](https://github.com/BeamFoundry/rays-fiber/commit/eccbf991495649aad695bbb8296054de6186e676))
+* **scripts:** handle dropped next-release extra-files in prepare-release ([11f0e0a](https://github.com/BeamFoundry/rays-fiber/commit/11f0e0a44ca7964159cdfe2b884ecdbb4c0f88bd))
+
+
+### Miscellaneous Chores
+
+* **main:** prepare release 0.5.0 ([79bdb54](https://github.com/BeamFoundry/rays-fiber/commit/79bdb54c346f8ef8e06ca62a00ed0d46ad9a9537))
+* **next:** prepare release 0.5.0-rc.1 ([ccac39c](https://github.com/BeamFoundry/rays-fiber/commit/ccac39c56e08d9424092d963d640fa248b4e97f5))
+
 ## [0.4.0](https://github.com/BeamFoundry/rays-fiber/compare/v0.3.2...v0.4.0) (2026-12-03)
 
 
