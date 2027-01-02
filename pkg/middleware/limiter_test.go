@@ -1,6 +1,10 @@
 package middleware_test
 
 import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -13,6 +17,57 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 )
+
+type logRecord struct {
+	message string
+	level   slog.Level
+}
+
+type logRecorder struct {
+	records []logRecord
+	mu      sync.Mutex
+}
+
+func (r *logRecorder) append(level slog.Level, message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.records = append(r.records, logRecord{message: message, level: level})
+}
+
+func (r *logRecorder) hasWarningContaining(substr string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, rec := range r.records {
+		if rec.level == slog.LevelWarn && strings.Contains(rec.message, substr) {
+			return true
+		}
+	}
+	return false
+}
+
+type recordingLogHandler struct {
+	next     slog.Handler
+	recorder *logRecorder
+}
+
+func (h *recordingLogHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return h.next.Enabled(ctx, level)
+}
+
+//nolint:gocritic // Signature required by slog.Handler interface
+func (h *recordingLogHandler) Handle(ctx context.Context, rec slog.Record) error {
+	h.recorder.append(rec.Level, rec.Message)
+	//nolint:wrapcheck // Delegating slog.Handler
+	return h.next.Handle(ctx, rec)
+}
+
+func (h *recordingLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &recordingLogHandler{next: h.next.WithAttrs(attrs), recorder: h.recorder}
+}
+
+func (h *recordingLogHandler) WithGroup(name string) slog.Handler {
+	return &recordingLogHandler{next: h.next.WithGroup(name), recorder: h.recorder}
+}
 
 type LimiterPathFilter struct {
 	FiberPathFilter
@@ -144,6 +199,10 @@ var _ = Describe("Limiter", func() {
 		})
 
 		It("warns when AtomicFixedWindow is used with a storage without fiber.IncrementStorage", func() {
+			recorder := &logRecorder{}
+			GetContainer().WrapLoggingHandler(func(next slog.Handler) slog.Handler {
+				return &recordingLogHandler{next: next, recorder: recorder}
+			})
 			Expect(GetContainer().LoadConfigAt(storage, "rays.fiber.servers.primary.limiter")).NotTo(HaveOccurred())
 			nonIncFilter := &NonIncrementAtomicLimiterPathFilter{}
 			AddBeamFor(nonIncFilter)
@@ -154,6 +213,7 @@ var _ = Describe("Limiter", func() {
 			Expect(nonIncFilter.captured).NotTo(BeNil())
 			_, ok := nonIncFilter.captured.Storage.(fiber.IncrementStorage)
 			Expect(ok).To(BeFalse())
+			Expect(recorder.hasWarningContaining("does not implement fiber.IncrementStorage")).To(BeTrue())
 		})
 	})
 	Context("Default Window", func() {

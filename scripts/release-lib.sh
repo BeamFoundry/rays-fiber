@@ -49,7 +49,7 @@ extract_cherry_picked_shas() {
 	}
 
 	printf '%s\n' "$log_out" | awk '
-		function flush_commit(    end, start, i, line, sha, valid, count, shas) {
+		function flush_commit(    end, start, i, line, sha, valid, in_trailer, count, shas) {
 			if (nlines <= 1) {
 				nlines = 0
 				return
@@ -69,6 +69,7 @@ extract_cherry_picked_shas() {
 				return
 			}
 			valid = 1
+			in_trailer = 0
 			count = 0
 			for (i = start; i <= end; i++) {
 				line = lines[i]
@@ -78,10 +79,15 @@ extract_cherry_picked_shas() {
 					sub(/\)$/, "", sha)
 					if (length(sha) == 40 || length(sha) == 64) {
 						shas[++count] = sha
+						in_trailer = 0
 						continue
 					}
 				}
 				if (line ~ /^[A-Za-z0-9][A-Za-z0-9-]*:[[:space:]]+/) {
+					in_trailer = 1
+					continue
+				}
+				if (in_trailer && line ~ /^[[:space:]]+[^[:space:]]/) {
 					continue
 				}
 				valid = 0
@@ -321,11 +327,15 @@ discover_gomod_files() {
 }
 
 # Compare require versions in <main_sha>:<mod_file> vs <head_sha>:<mod_file>.
-# When optional arg 6 (skip_release_please_managed) is "1", require lines that
-# carry the exact trailing comment `// x-release-please-version` on both sides
-# are excluded from regression checks (used by prepare-release.sh when
-# DROP_NEXT_RELEASES=1 intentionally reverts release-please-managed submodule
-# parent pins while keeping strict regression checks for all other dependencies).
+# When optional arg 6 (skip_release_please_managed) is "1" (used by
+# prepare-release.sh when DROP_NEXT_RELEASES=1 intentionally dropped release
+# commits touching <mod_file>):
+#   - require lines carrying the exact trailing comment
+#     `// x-release-please-version` on both sides are excluded from version
+#     regression checks;
+#   - removed requirements (present in <main_sha> but missing in <head_sha>)
+#     and removed, retargeted, or lowered versioned replace targets are
+#     rejected (unless marked `// x-release-please-version` on both sides).
 # Returns 0 if head_sha is at or ahead of main_sha (or if <mod_file> does not
 # exist at main_sha yet), 1 if regressions are found (printed to stdout), or 2
 # if go.mod cannot be inspected/parsed.
@@ -365,8 +375,28 @@ check_gomod_regressions() {
 
 	local awk_rc=0
 	MAIN_LABEL="$main_label" HEAD_LABEL="$head_label" MOD_FILE="$mod_file" SKIP_RP_MANAGED="$skip_release_please_managed" awk '
-		function parse_reqs(file, arr, rp_arr,    line, comment, in_req, f) {
+		function record_replace(toks, start, ntok, comment, rep_mod, rep_ver, rep_rp,    i, arrow, lhs, rhs_count) {
+			arrow = 0
+			for (i = start; i <= ntok; i++) {
+				if (toks[i] == "=>") {
+					arrow = i
+					break
+				}
+			}
+			if (arrow == 0) return
+			rhs_count = ntok - arrow
+			if (rhs_count < 2) return
+			lhs = ""
+			for (i = start; i < arrow; i++) {
+				lhs = (lhs == "") ? toks[i] : (lhs " " toks[i])
+			}
+			rep_mod[lhs] = toks[arrow + 1]
+			rep_ver[lhs] = toks[arrow + 2]
+			if (comment == "// x-release-please-version") rep_rp[lhs] = 1
+		}
+		function parse_mod(file, req_arr, req_rp, rep_mod, rep_ver, rep_rp,    line, comment, in_req, in_rep, ntok, f) {
 			in_req = 0
+			in_rep = 0
 			while ((getline line < file) > 0) {
 				sub(/\r$/, "", line)
 				comment = ""
@@ -377,29 +407,47 @@ check_gomod_regressions() {
 				}
 				gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
 				if (line == "") continue
-				if (line ~ /^require[[:space:]]*\($/) {
-					in_req = 1
-					continue
-				}
 				if (in_req) {
 					if (line == ")") {
 						in_req = 0
 						continue
 					}
-					split(line, f, /[[:space:]]+/)
-					if (f[1] != "" && f[2] != "") {
-						arr[f[1]] = f[2]
-						if (comment == "// x-release-please-version") rp_arr[f[1]] = 1
+					ntok = split(line, f, /[[:space:]]+/)
+					if (ntok >= 2 && f[1] != "" && f[2] != "") {
+						req_arr[f[1]] = f[2]
+						if (comment == "// x-release-please-version") req_rp[f[1]] = 1
 					}
+					continue
+				}
+				if (in_rep) {
+					if (line == ")") {
+						in_rep = 0
+						continue
+					}
+					ntok = split(line, f, /[[:space:]]+/)
+					record_replace(f, 1, ntok, comment, rep_mod, rep_ver, rep_rp)
+					continue
+				}
+				if (line ~ /^require[[:space:]]*\($/) {
+					in_req = 1
+					continue
+				}
+				if (line ~ /^replace[[:space:]]*\($/) {
+					in_rep = 1
 					continue
 				}
 				if (line ~ /^require[[:space:]]+/) {
 					sub(/^require[[:space:]]+/, "", line)
-					split(line, f, /[[:space:]]+/)
-					if (f[1] != "" && f[2] != "") {
-						arr[f[1]] = f[2]
-						if (comment == "// x-release-please-version") rp_arr[f[1]] = 1
+					ntok = split(line, f, /[[:space:]]+/)
+					if (ntok >= 2 && f[1] != "" && f[2] != "") {
+						req_arr[f[1]] = f[2]
+						if (comment == "// x-release-please-version") req_rp[f[1]] = 1
 					}
+					continue
+				}
+				if (line ~ /^replace[[:space:]]+/) {
+					ntok = split(line, f, /[[:space:]]+/)
+					record_replace(f, 2, ntok, comment, rep_mod, rep_ver, rep_rp)
 				}
 			}
 			close(file)
@@ -459,16 +507,44 @@ check_gomod_regressions() {
 			head_label = ENVIRON["HEAD_LABEL"]
 			mod_file = ENVIRON["MOD_FILE"]
 			skip_rp = (ENVIRON["SKIP_RP_MANAGED"] == "1")
-			parse_reqs(ARGV[1], main_req, main_rp)
-			parse_reqs(ARGV[2], head_req, head_rp)
+			parse_mod(ARGV[1], main_req, main_rp, main_rep_mod, main_rep_ver, main_rep_rp)
+			parse_mod(ARGV[2], head_req, head_rp, head_rep_mod, head_rep_ver, head_rep_rp)
 			regressions = 0
 			for (mod in main_req) {
+				if (!(mod in head_req)) {
+					if (skip_rp) {
+						printf "  [%s] %s: removed in %s (%s has %s)\n", mod_file, mod, head_label, main_label, main_req[mod]
+						regressions++
+					}
+					continue
+				}
 				if (skip_rp && main_rp[mod] && head_rp[mod]) {
 					continue
 				}
-				if ((mod in head_req) && cmp_semver(main_req[mod], head_req[mod]) > 0) {
+				if (cmp_semver(main_req[mod], head_req[mod]) > 0) {
 					printf "  [%s] %s: %s has %s, %s has %s\n", mod_file, mod, head_label, head_req[mod], main_label, main_req[mod]
 					regressions++
+				}
+			}
+			if (skip_rp) {
+				for (lhs in main_rep_ver) {
+					if (!(lhs in head_rep_ver)) {
+						printf "  [%s] replace %s => %s %s: removed in %s (present in %s)\n", mod_file, lhs, main_rep_mod[lhs], main_rep_ver[lhs], head_label, main_label
+						regressions++
+						continue
+					}
+					if (main_rep_rp[lhs] && head_rep_rp[lhs]) {
+						continue
+					}
+					if (head_rep_mod[lhs] != main_rep_mod[lhs]) {
+						printf "  [%s] replace %s: %s has %s %s, %s has %s %s\n", mod_file, lhs, head_label, head_rep_mod[lhs], head_rep_ver[lhs], main_label, main_rep_mod[lhs], main_rep_ver[lhs]
+						regressions++
+						continue
+					}
+					if (cmp_semver(main_rep_ver[lhs], head_rep_ver[lhs]) > 0) {
+						printf "  [%s] replace %s => %s: %s has %s, %s has %s\n", mod_file, lhs, main_rep_mod[lhs], head_label, head_rep_ver[lhs], main_label, main_rep_ver[lhs]
+						regressions++
+					}
 				}
 			}
 			exit (regressions > 0 ? 1 : 0)
