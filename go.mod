@@ -12,7 +12,7 @@ require (
 	github.com/gofiber/utils v1.2.0
 	github.com/onsi/ginkgo/v2 v2.39.1
 	github.com/onsi/gomega v1.47.5
-	github.com/valyala/fasthttp v1.84.0
+	github.com/valyala/fasthttp v1.85.0
 )
 
 require (
