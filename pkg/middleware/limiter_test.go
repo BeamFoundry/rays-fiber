@@ -62,6 +62,22 @@ var _ LimiterLimitReached = &LimiterPathFilter{}
 
 var _ LimiterConfig = &LimiterPathFilter{}
 
+type nonIncrementStorage struct {
+	fiber.Storage
+}
+
+type NonIncrementAtomicLimiterPathFilter struct {
+	FiberPathFilter
+	Limiter
+	captured *limiter.Config
+}
+
+func (l *NonIncrementAtomicLimiterPathFilter) LimiterConfig(cfg *limiter.Config) {
+	cfg.LimiterMiddleware = limiter.AtomicFixedWindow{}
+	cfg.Storage = nonIncrementStorage{Storage: cfg.Storage}
+	l.captured = cfg
+}
+
 type PointerAtomicLimiterPathFilter struct {
 	FiberPathFilter
 	Limiter
@@ -125,6 +141,19 @@ var _ = Describe("Limiter", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ptrFilter.captured).NotTo(BeNil())
 			Expect(ptrFilter.captured.LimiterMiddleware).To(Equal(&limiter.AtomicFixedWindow{}))
+		})
+
+		It("warns when AtomicFixedWindow is used with a storage without fiber.IncrementStorage", func() {
+			Expect(GetContainer().LoadConfigAt(storage, "rays.fiber.servers.primary.limiter")).NotTo(HaveOccurred())
+			nonIncFilter := &NonIncrementAtomicLimiterPathFilter{}
+			AddBeamFor(nonIncFilter)
+			AddBeamFor(&MiddlewareTestController{})
+			GetContainer().EnableScanning()
+			err := GetContainer().Initialize()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(nonIncFilter.captured).NotTo(BeNil())
+			_, ok := nonIncFilter.captured.Storage.(fiber.IncrementStorage)
+			Expect(ok).To(BeFalse())
 		})
 	})
 	Context("Default Window", func() {
