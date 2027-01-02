@@ -8,7 +8,7 @@ require (
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/gofiber/storage/memory/v2 v2.2.0
-	github.com/gofiber/template/v2 v2.2.0
+	github.com/gofiber/template/v2 v2.2.2
 	github.com/gofiber/utils v1.2.0
 	github.com/onsi/ginkgo/v2 v2.39.1
 	github.com/onsi/gomega v1.47.5
@@ -24,7 +24,7 @@ require (
 	github.com/go-resty/resty/v2 v2.17.2 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
 	github.com/gofiber/schema v1.11.2 // indirect
-	github.com/gofiber/utils/v2 v2.6.6 // indirect
+	github.com/gofiber/utils/v2 v2.7.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
 	github.com/google/uuid v1.6.0 // indirect
