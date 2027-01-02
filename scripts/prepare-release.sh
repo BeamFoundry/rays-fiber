@@ -118,6 +118,27 @@ collect_main_release_paths() {
 	done <<< "$commits"
 }
 
+# Emit NUL-delimited paths modified by commits actually dropped during a
+# DROP_NEXT_RELEASES=1 rebase (recorded in dropped_log as "<sha> <subject>").
+collect_dropped_commit_paths() {
+	local dropped_log="$1"
+	local out_file="$2"
+
+	: > "$out_file"
+
+	[[ -s "$dropped_log" ]] || return 0
+
+	local line sha
+	while IFS= read -r line; do
+		[[ -n "$line" ]] || continue
+		sha="${line%% *}"
+		git diff-tree --no-commit-id --name-only -r -m --first-parent -z "$sha" >> "$out_file" || {
+			echo "ERROR: Could not inspect files changed by dropped commit '${sha}'." >&2
+			return 1
+		}
+	done < "$dropped_log"
+}
+
 path_in_nul_file() {
 	local needle="$1"
 	local nul_file="$2"
@@ -396,9 +417,12 @@ if [[ "$promoted_count" -eq 0 ]]; then
 fi
 
 allowed_diff_file="$TMP_DIR/allowed_diffs.nul"
+dropped_paths_file="$TMP_DIR/dropped_diffs.nul"
 collect_main_release_paths "$MERGE_BASE" "$MAIN_START_SHA" "$allowed_diff_file"
+: > "$dropped_paths_file"
 if [[ "$DROP_NEXT_RELEASES" == "1" ]]; then
-	printf '%s\0' ".release-please-next-manifest.json" >> "$allowed_diff_file"
+	collect_dropped_commit_paths "$DROPPED_LOG" "$dropped_paths_file"
+	cat "$dropped_paths_file" >> "$allowed_diff_file"
 fi
 
 diff_paths_file="$TMP_DIR/actual_diffs.nul"
@@ -406,10 +430,16 @@ git diff --name-only -z "$NEXT_START_SHA" "$PREPARED_SHA" > "$diff_paths_file"
 
 # Guard against go.mod dependency regressions vs origin/next even if a
 # chore(main): release commit touched go.mod and placed it in the allowed list.
+# When DROP_NEXT_RELEASES=1 intentionally dropped next-release commits touching
+# a submodule go.mod, exclude only // x-release-please-version managed pins.
 post_regressions=""
 for mod_file in "${GO_MOD_FILES[@]}"; do
 	reg_status=0
-	regressions="$(check_gomod_regressions "$NEXT_START_SHA" "$PREPARED_SHA" "$mod_file" "$NEXT_REF" "$RELEASE_BRANCH")" || reg_status=$?
+	skip_rp_managed=0
+	if [[ "$DROP_NEXT_RELEASES" == "1" ]] && path_in_nul_file "$mod_file" "$dropped_paths_file"; then
+		skip_rp_managed=1
+	fi
+	regressions="$(check_gomod_regressions "$NEXT_START_SHA" "$PREPARED_SHA" "$mod_file" "$NEXT_REF" "$RELEASE_BRANCH" "$skip_rp_managed")" || reg_status=$?
 	if [[ "$reg_status" -eq 1 ]]; then
 		post_regressions+="${regressions}"$'\n'
 	elif [[ "$reg_status" -ne 0 ]]; then
@@ -433,7 +463,7 @@ while IFS= read -r -d '' diff_path; do
 done < "$diff_paths_file"
 
 if (( ${#expected_diffs[@]} > 0 )); then
-	echo "Expected tree differences vs ${NEXT_REF} (preserved from ${MAIN_REF} release files or dropped next manifest):"
+	echo "Expected tree differences vs ${NEXT_REF} (preserved from ${MAIN_REF} release files or dropped next-release commits):"
 	for p in "${expected_diffs[@]}"; do
 		printf '  %s\n' "$p"
 	done
